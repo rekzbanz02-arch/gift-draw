@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pamasko Draw</title>
+<meta name="theme-color" content="#C62828">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎁</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#FFF8F0;--card:#fff;--tx:#2B2118;--mu:#7A6A5C;--red:#C62828;--grn:#2E7D32;--gold:#F4B400;--err:#B71C1C;--ln:#EADBC8;--ok:#388E3C}
+@media(prefers-color-scheme:dark){:root{--bg:#1B1511;--card:#271E18;--tx:#F5EBDD;--mu:#B9A794;--red:#D8383D;--grn:#4CAF50;--gold:#FFC933;--err:#FF6B6B;--ln:#3A2D24;--ok:#66BB6A}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-bottom) 0}
+h1,h2,h3,.big{font-family:Fredoka,"Baloo 2",system-ui,sans-serif;font-weight:600;margin:0}
+h2{font-size:22px}h3{font-size:18px;margin-bottom:8px}
+header{position:sticky;top:0;z-index:20;background:var(--red);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:8px}
+header h1{font-size:20px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dots{background:none;border:0;color:#fff;font-size:26px;line-height:1;width:44px;height:44px;cursor:pointer;border-radius:50%}
+.menu{position:absolute;right:12px;top:calc(54px + env(safe-area-inset-top));background:var(--card);color:var(--tx);border-radius:12px;box-shadow:0 6px 24px #0004;min-width:190px;overflow:hidden;display:none}
+.menu.on{display:block}
+.menu button{display:block;width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit;padding:12px 16px;min-height:44px;cursor:pointer}
+.menu button:hover,.menu button:focus-visible{background:var(--bg)}
+#app{max-width:480px;margin:0 auto;padding:16px}
+.card{background:var(--card);border-radius:16px;box-shadow:0 2px 10px #2b211814;padding:16px;margin-bottom:14px}
+.muted{color:var(--mu);font-size:14px;margin:4px 0}
+.notes{white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:10px;font-size:14px;margin:8px 0 0}
+label{display:block;font-weight:600;margin:10px 0 4px;font-size:14px}
+input,select,textarea{width:100%;font:inherit;color:var(--tx);background:var(--bg);border:1.5px solid var(--ln);border-radius:10px;padding:10px 12px;min-height:44px}
+textarea{resize:vertical}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.btn{display:block;width:100%;min-height:46px;border-radius:12px;border:2px solid transparent;font:600 16px system-ui,sans-serif;padding:10px 16px;margin-top:10px;cursor:pointer}
+.pri{background:var(--red);color:#fff}.sec{background:none;border-color:var(--grn);color:var(--grn)}.dan{background:var(--err);color:#fff}
+.lnk{background:none;color:var(--mu);text-decoration:underline}
+.sm{display:inline-block;width:auto;min-height:36px;padding:4px 12px;margin:0 0 0 6px;font-size:14px}
+body.busy .btn{opacity:.55;pointer-events:none}
+.row{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--ln)}
+.row>div{flex:1;min-width:0}
+.row:last-child{border:0}
+.badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--bg);border:1px solid var(--ln);margin-right:4px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--ln);border-radius:99px;padding:4px 6px 4px 12px;margin:4px 4px 0 0;font-size:14px}
+.chip button{border:0;background:none;color:var(--err);font-size:16px;cursor:pointer;min-width:28px;min-height:28px}
+.pair{display:flex;gap:8px}
+.ov{position:fixed;inset:0;background:#0007;z-index:50;display:flex;align-items:flex-end;justify-content:center;padding:0}
+.sheet{background:var(--card);width:100%;max-width:480px;border-radius:20px 20px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+.sheet.c{text-align:center;border-radius:20px;margin:auto 12px}
+.ov.dim{align-items:center;background:#000a}
+.acts{display:flex;gap:8px}.acts .btn{margin-top:14px}
+.adm{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 16px 40px}
+.adm>*{max-width:480px;margin-left:auto;margin-right:auto}
+.ah{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.tabs{display:flex;gap:4px;margin-bottom:12px}
+.tab{flex:1;min-height:44px;border:0;border-bottom:3px solid var(--ln);background:none;color:var(--mu);font:600 14px system-ui,sans-serif;cursor:pointer}
+.tab.on{color:var(--red);border-color:var(--red)}
+.bar{height:12px;background:var(--bg);border-radius:99px;overflow:hidden;border:1px solid var(--ln)}
+.bar i{display:block;height:100%;background:var(--grn)}
+.gift{font-size:72px;line-height:1.1}
+.gift.shake{animation:shake .25s infinite}
+@keyframes shake{25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
+.nm{font-size:44px;line-height:1.15;margin:10px 0;word-break:break-word}
+.nm.pop{animation:pop .45s ease-out;color:var(--red)}
+@keyframes pop{0%{transform:scale(.4)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
+.wl{text-align:left;background:var(--bg);border-radius:12px;padding:10px 12px;margin-top:10px;white-space:pre-wrap;font-size:15px;animation:fade .6s}
+@keyframes fade{from{opacity:0}}
+.cf{position:fixed;top:-14px;width:8px;height:12px;z-index:60;animation:fall 2.2s ease-in forwards}
+@keyframes fall{to{transform:translate(var(--dx),105vh) rotate(540deg)}}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:80;background:var(--ok);color:#fff;padding:10px 18px;border-radius:12px;max-width:90vw;font-weight:600;display:none;text-align:center}
+#toast.err{background:var(--err)}
+#print{display:none}
+@media print{body>*:not(#print){display:none!important}#print{display:block;color:#000;background:#fff;padding:12px}table{width:100%;border-collapse:collapse;margin-top:10px}td,th{border:1px solid #888;padding:6px;text-align:left;vertical-align:top}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<header><h1 id="ttl">🎁 Pamasko Draw</h1><button class="dots" id="dots" aria-label="Menu" aria-haspopup="true">⋮</button>
+<div class="menu" id="menu"><button data-m="admin">⚙️ Admin panel</button><button data-m="switch">🔁 Switch giver</button><button data-m="refresh">🔄 Refresh</button></div></header>
+<main id="app"><div class="card">Loading…</div></main>
+<div id="toast" role="status"></div>
+<div id="print"></div>
+<script>
+/* ===== SETUP: deploy Code.gs as an Apps Script web app, then either paste its URL as DEFAULT_API below
+   or open the app and paste it on the Connect screen. Admin > Event > Cloud connection changes it later. ===== */
+const DEFAULT_API='https://script.google.com/macros/s/AKfycbzM9KIFE5JgcT4FeAhCQSO2i2QAQfS2YQnJ68zUil600uZujeQjaQSJQr9Vs7mk0wRG/exec';
+let API='';try{API=localStorage.getItem('gd_api')||''}catch(e){}
+(function(){const m=location.hash.match(/api=([^&]+)/)||location.search.match(/[?&]api=([^&]+)/);if(m){try{API=decodeURIComponent(m[1]);localStorage.setItem('gd_api',API)}catch(e){}history.replaceState(null,'',location.pathname)}})();
+if(!API)API=DEFAULT_API;
+const setApi=u=>{API=u;try{localStorage.setItem('gd_api',u)}catch(e){}};
+
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,8),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const base=()=>({event:{name:'Pamasko Draw',date:'',budget:'',notes:'',noSwap:true},pass:'admin123',apiUrl:'',members:[],excl:[],assign:{},reqs:[],drawnAt:''});
+const norm=j=>{j=j.record||j;const b=base();return{...b,...j,event:{...b.event,...(j.event||{})}}};
+const ERR={TOO_FEW:'Need at least 3 names to draw.',IMPOSSIBLE:"Can't make a valid draw. Try removing some exclusions.",LOCKED:'The draw is done. Reset it first to change names.',ALREADY:'The draw has already been run.',LIMIT:'Maximum is 60 names.',BUSY:'Too many people at once. Please try again.',NOROW:'Database not set up yet. Run the SQL setup in Supabase.',DUP:'That name already exists.',EMPTY:'Please fill in the required field.'};
+const msgOf=e=>ERR[e]||'Something went wrong. Please try again.';
+let D=base(),me=null,isAdmin=false,tab='members',busy=false;
+try{me=localStorage.getItem('gd_me')}catch(e){}
+const setMe=v=>{me=v;try{v?localStorage.setItem('gd_me',v):localStorage.removeItem('gd_me')}catch(e){}};
+
+/* ===== Google Apps Script (Code.gs) ===== */
+const sep=u=>u.includes('?')?'&':'?';
+async function call(u,opt){let r;try{r=await fetch(u,opt)}catch(e){window.dbg='network or CORS: '+e.message;throw 'NET'}if(!r.ok){window.dbg='HTTP '+r.status;throw 'NET'}try{return await r.json()}catch(e){window.dbg='not JSON. In Apps Script deploy as Web app, access = Anyone';throw 'NET'}}
+const getDoc=async u=>{const j=await call(u+sep(u)+'action=get&t='+Date.now(),{cache:'no-store'});if(!j.ok){window.dbg=j.error||'server error';throw 'NET'}return j};
+async function loadRow(hop=0){const j=await getDoc(API),d=norm(j.data||{});
+  if(d.apiUrl&&d.apiUrl!==API&&hop<2){const old=API;setApi(d.apiUrl);try{return await loadRow(hop+1)}catch(e){setApi(old)}}
+  return{d,v:j.version}}
+async function load(){return(await loadRow()).d}
+async function save(d,v){const j=await call(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'save',version:v,data:d})});if(j.ok){D=d;return true}if(j.conflict)return false;if(j.error==='BUSY')throw 'BUSY';window.dbg=j.error||'save failed';throw 'NET'}
+async function update(fn){for(let i=0;i<6;i++){const{d,v}=await loadRow();const out=fn(d);if(await save(d,v))return out;await sleep(150+Math.random()*250)}throw 'BUSY'}
+async function run(fn,ok){if(busy)return false;busy=true;document.body.classList.add('busy');let s=true;try{await fn();ok&&toast(ok)}catch(e){s=false;toast(msgOf(e),1)}busy=false;document.body.classList.remove('busy');render();return s}
+async function refresh(){if(!API)return render();try{D=await load()}catch(e){toast(e==='NOROW'?ERR.NOROW:'Could not reach the cloud ('+(window.dbg||'unknown')+').',1)}render()}
+
+/* ===== helpers ===== */
+const M=id=>D.members.find(m=>m.id===id),nm=id=>M(id)?.name||'?',drawn=()=>Object.keys(D.assign).length>0;
+const byName=(a,b)=>a.name.localeCompare(b.name);
+const fdt=v=>v?new Date(v).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):'';
+const app=h=>{$('#app').innerHTML=h};
+function toast(m,err){const t=$('#toast');t.textContent=m;t.className=err?'err':'';t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',4000)}
+function dl(name,text,type='text/plain'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type+';charset=utf-8'}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'file';
+function dlg(t,b,btns=[]){const o=document.createElement('div');o.className='ov';o.innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(t)}"><h3>${esc(t)}</h3><div>${b}</div><div class="acts"></div></div>`;const a=o.querySelector('.acts');btns.forEach(x=>{const e=document.createElement('button');e.className='btn '+(x.c||'sec');e.textContent=x.t;e.onclick=async()=>{if(await x.fn?.(o)!==false)o.remove()};a.appendChild(e)});document.body.appendChild(o);o.querySelector('input,textarea')?.focus();return o}
+function ask(t,msg,label,fn,word){dlg(t,`<p>${msg}</p>${word?`<label>Type ${word} to confirm</label><input id="cw" autocomplete="off">`:''}`,[{t:'Cancel'},{t:label,c:'dan',fn:async()=>{if(word&&$('#cw').value.trim()!==word){toast(`Type ${word} to confirm.`,1);return false}return await run(fn)}}])}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const o=$$('.ov');o.length&&o[o.length-1].remove();$('#menu').classList.remove('on')}});
+
+/* ===== draw logic ===== */
+const badSet=d=>{const s=new Set();d.excl.forEach(([a,b])=>{s.add(a+'>'+b);s.add(b+'>'+a)});return s};
+function makeDraw(d){
+  const ids=d.members.map(m=>m.id),n=ids.length;if(n<3)return null;
+  const bad=badSet(d),ok={};ids.forEach(g=>ok[g]=ids.filter(t=>t!==g&&!bad.has(g+'>'+t)));
+  if(ids.some(g=>!ok[g].length))return null;
+  const order=shuf(ids.slice()).sort((a,b)=>ok[a].length-ok[b].length),res={},used=new Set();let nodes=0;
+  const go=i=>{if(i===n)return true;if(++nodes>2e5)return false;const g=order[i];
+    for(const t of shuf(ok[g].slice())){if(used.has(t)||(d.event.noSwap&&res[t]===g))continue;res[g]=t;used.add(t);if(go(i+1))return true;used.delete(t);delete res[g]}return false};
+  return go(0)?res:null}
+function validAssign(d,t){const bad=badSet(d);return Object.keys(t).every(g=>t[g]!==g&&!bad.has(g+'>'+t[g])&&!(d.event.noSwap&&t[t[g]]===g))}
+function doDraw(d){if(Object.keys(d.assign).length)throw 'ALREADY';if(d.members.length<3)throw 'TOO_FEW';const a=makeDraw(d);if(!a)throw 'IMPOSSIBLE';d.assign=a;d.drawnAt=new Date().toISOString()}
+
+/* ===== views ===== */
+function info(){const e=D.event,l=[e.date&&'📅 '+esc(fdt(e.date)),e.budget&&'💰 '+esc(e.budget)].filter(Boolean).join(' &nbsp; ');return(l?`<p class="muted">${l}</p>`:'')+(e.notes?`<div class="notes">${esc(e.notes)}</div>`:'')}
+function render(){
+  $('#ttl').textContent='🎁 '+D.event.name;document.title=D.event.name;
+  if(!API)connectScreen();
+  else{const m=me&&M(me);if(!m){if(me)setMe(null);login()}else home(m)}
+  if($('.adm'))renderAdmin()}
+function login(){
+  app(`<div class="card"><h2>${esc(D.event.name)}</h2>${info()}</div><div class="card"><label for="who">Who are you?</label><select id="who"><option value="">Select your name…</option>${D.members.slice().sort(byName).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><button class="btn pri" id="go">Continue</button>${D.members.length?'':'<p class="muted">No names yet. The admin adds them under ⋮ › Admin panel.</p>'}</div>`);
+  $('#go').onclick=()=>{const v=$('#who').value;if(!v)return toast('Select your name first.',1);setMe(v);render()}}
+function home(m){
+  const a=D.assign[m.id],r=D.reqs.filter(x=>x.giver===m.id).pop(),pend=r&&r.status==='pending';
+  const rq=a?`<div class="card"><h3>Want a different giftee?</h3>${pend?'<p class="muted">Request sent. Waiting for the admin to approve.</p>':`${r?`<p class="muted">Last request: ${r.status}${r.note?' ('+esc(r.note)+')':''}.</p>`:''}<button class="btn sec" id="rq">Request a change</button>`}</div>`:'';
+  app(`<div class="card"><h2>Hi, ${esc(m.name)}!</h2>${info()}</div>
+  <div class="card">${a?`${m.changedAt?`<p class="notes">The admin updated your giftee on ${esc(fdt(m.changedAt))}. Tap below to see the new one.</p>`:''}<p>You already drew your giftee.</p><button class="btn pri" id="view">🎁 View my giftee</button><button class="btn sec" id="sv">Save as text file</button>`
+   :D.members.length<3?'<p>Waiting for the admin to add at least 3 names.</p>':'<p>Tap to draw your giftee. It is final!</p><button class="btn pri" id="draw">🎁 Draw my giftee</button>'}</div>${rq}
+  <div class="card"><h3>My wishlist</h3><p class="muted">Your Santa will see this.</p><label for="wish">Gift ideas</label><textarea id="wish" rows="3" maxlength="500">${esc(m.wish)}</textarea><label for="avoid">Please don't give me</label><input id="avoid" maxlength="200" value="${esc(m.avoid)}"><button class="btn sec" id="sw">Save wishlist</button></div>
+  <button class="btn lnk" id="swi">Not ${esc(m.name)}? Switch giver</button>`);
+  $('#draw')&&($('#draw').onclick=()=>drawFlow(true));
+  $('#view')&&($('#view').onclick=()=>drawFlow(false));
+  $('#sv')&&($('#sv').onclick=()=>dl(`gift-draw-${slug(m.name)}.txt`,txt(m)));
+  $('#rq')&&($('#rq').onclick=()=>dlg('Request a different giftee','<label for="rs">Reason (optional)</label><textarea id="rs" rows="3" maxlength="200"></textarea><p class="muted">The admin must approve. You may get a different person.</p>',[{t:'Cancel'},{t:'Send request',c:'pri',fn:()=>run(()=>update(d=>{if(d.reqs.some(x=>x.giver===m.id&&x.status==='pending'))return;d.reqs.push({id:uid(),giver:m.id,reason:$('#rs').value.trim().slice(0,200),at:new Date().toISOString(),status:'pending'})}),'Request sent.')}]));
+  $('#sw').onclick=()=>run(()=>update(d=>{const x=d.members.find(y=>y.id===m.id);x.wish=$('#wish').value.trim().slice(0,500);x.avoid=$('#avoid').value.trim().slice(0,200)}),'Wishlist saved.');
+  $('#swi').onclick=switchGiver}
+function switchGiver(){setMe(null);$('#menu').classList.remove('on');render()}
+function txt(m){
+  const g=M(D.assign[m.id]),e=D.event;
+  return[e.name,e.date?'Exchange: '+fdt(e.date):null,e.budget?'Budget: '+e.budget:null,'','Giver: '+m.name,'Giftee: '+g.name,'',`${g.name}'s wishlist: ${g.wish||'(none yet)'}`,g.avoid?`${g.name} prefers not to get: ${g.avoid}`:null,'','My wishlist: '+(m.wish||'(none yet)'),m.avoid?'I prefer not to get: '+m.avoid:null,e.notes?'\nInstructions:\n'+e.notes:null,'','Shh! Keep it secret.'].filter(x=>x!=null).join('\n')}
+
+/* ===== draw + reveal ===== */
+async function drawFlow(first){
+  if(busy)return;busy=true;
+  const job=(async()=>{if(first){await update(d=>{if(!Object.keys(d.assign).length)doDraw(d);const x=d.members.find(y=>y.id===me);if(x&&!x.revealed){x.revealed=true;x.revealedAt=new Date().toISOString()}});await sleep(400)}D=await load()})();
+  job.catch(()=>{});
+  const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;let skip=calm||!first;
+  const o=document.createElement('div');o.className='ov dim';
+  o.innerHTML='<div class="sheet c" aria-live="polite"><div class="gift shake" id="gf">🎁</div><div id="lb" class="muted"></div><div class="big nm" id="nn">Shaking the box…</div><div id="rv"></div><button class="btn sec" id="sk">Skip</button></div>';
+  document.body.appendChild(o);o.querySelector('#sk').onclick=()=>skip=true;
+  const others=D.members.filter(x=>x.id!==me).map(x=>x.name),t0=Date.now();let k=0;
+  while(!skip&&Date.now()-t0<3000){const t=Date.now()-t0;if(t>900){o.querySelector('#gf').classList.remove('shake');o.querySelector('#nn').textContent=others[k++%others.length]}await sleep(60+t/20)}
+  try{await job}catch(e){busy=false;o.remove();toast(msgOf(e),1);return render()}
+  busy=false;const m=M(me),g=m&&M(D.assign[me]);
+  if(!g){o.remove();toast('Something went wrong. Please try again.',1);return render()}
+  o.querySelector('#gf').className='gift';o.querySelector('#lb').textContent='Ikaw ang Monito/Monita ni…';
+  const n=o.querySelector('#nn');n.textContent=g.name;n.classList.add('pop');
+  o.querySelector('#rv').innerHTML=`<div class="wl"><b>Wishlist:</b> ${esc(g.wish||'None yet')}${g.avoid?`\n<b>Please don't give:</b> ${esc(g.avoid)}`:''}</div><p class="muted">${D.event.budget?'Budget: '+esc(D.event.budget)+'. ':''}Shh! Keep it secret.</p><button class="btn pri" id="sv2">Save as text file</button><button class="btn sec" id="cl">Close</button>`;
+  o.querySelector('#sk')?.remove();
+  o.querySelector('#sv2').onclick=()=>dl(`gift-draw-${slug(m.name)}.txt`,txt(m));
+  o.querySelector('#cl').onclick=()=>{o.remove();render()};
+  if(!calm)confetti();render()}
+function confetti(){const c=['#C62828','#2E7D32','#F4B400'];for(let i=0;i<36;i++){const s=document.createElement('i');s.className='cf';s.style.cssText=`left:${Math.random()*100}%;background:${c[i%3]};animation-delay:${Math.random()*.6}s;--dx:${Math.random()*80-40}px`;document.body.appendChild(s);setTimeout(()=>s.remove(),3000)}}
+
+/* ===== cloud URL ===== */
+function connectScreen(){
+  app(`<div class="card"><h2>Connect to the cloud</h2><p class="muted">Paste the Google Apps Script web app URL from your admin (it ends with /exec).</p><label for="au">Web app URL</label><input id="au" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec"><button class="btn pri" id="ac">Connect</button></div>`);
+  $('#ac').onclick=async()=>{const u=$('#au').value.trim();if(!/^https:\/\/.+\/exec/.test(u))return toast('Enter the full web app URL (ends with /exec).',1);
+    try{await getDoc(u);setApi(u);toast('Connected.');refresh()}catch(e){toast('Could not connect ('+(window.dbg||'unknown')+'). Check the URL and that access is set to Anyone.',1)}}}
+async function changeApi(u){
+  if(!/^https:\/\/.+\/exec/.test(u))return toast('Enter the full web app URL (ends with /exec).',1);
+  if(u===API)return toast('That is already the current URL.');
+  await run(async()=>{const nj=await getDoc(u);const cur=await load();
+    await update(d=>{d.apiUrl=u});
+    setApi(u);
+    if(!nj.version&&!(await save({...cur,apiUrl:u},0)))throw 'BUSY'},'Cloud URL saved. Other devices will follow it when they open the app.')}
+function shareLink(){
+  const l=location.href.split('#')[0].split('?')[0]+'#api='+encodeURIComponent(API);
+  dlg('Share link','<p class="muted">Send this link to members. It connects their device on first open.</p><textarea readonly rows="4" id="sl">'+esc(l)+'</textarea>',[{t:'Copy',c:'pri',fn:()=>{$('#sl').select();navigator.clipboard?.writeText(l).then(()=>toast('Link copied.'),()=>toast('Select and copy the link.',1));return false}},{t:'Close'}])}
+
+/* ===== admin ===== */
+$('#dots').onclick=e=>{e.stopPropagation();$('#menu').classList.toggle('on')};
+document.addEventListener('click',()=>$('#menu').classList.remove('on'));
+$$('#menu button').forEach(b=>b.onclick=()=>{const a=b.dataset.m;if(a==='switch')switchGiver();else if(a==='refresh')refresh();else openAdmin()});
+function openAdmin(){
+  if(isAdmin)return showAdmin();
+  dlg('Admin','<label for="pw">Passcode</label><input id="pw" type="password" autocomplete="off">',[{t:'Cancel'},{t:'Enter',c:'pri',fn:()=>{if($('#pw').value!==D.pass){toast('Wrong passcode.',1);return false}isAdmin=true;showAdmin()}}])}
+function showAdmin(){if(!$('.adm')){const p=document.createElement('div');p.className='adm';document.body.appendChild(p)}renderAdmin()}
+const pending=()=>D.reqs.filter(r=>r.status==='pending');
+function renderAdmin(){
+  const p=$('.adm');if(!p)return;const n=pending().length;
+  const T=[['members','People'],['event','Event'],['reqs','Requests'+(n?` (${n})`:'')],['draw','Draw']];
+  p.innerHTML=`<div class="ah"><h2>Admin</h2><button class="btn sm sec" id="ax">Close</button></div><div class="tabs">${T.map(([k,l])=>`<button class="tab${k===tab?' on':''}" data-t="${k}">${l}</button>`).join('')}</div><div id="ab">${V[tab]()}</div>`;
+  $$('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;renderAdmin()});$('#ax').onclick=()=>p.remove();W[tab]()}
+const on=(s,f)=>$$('.adm '+s).forEach(b=>b.onclick=()=>f(b));
+const V={},W={};
+
+V.members=()=>{const L=drawn(),opts=D.members.slice().sort(byName).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  return`<div class="card"><label for="names">Add names (one per line)</label><textarea id="names" rows="4" placeholder="Ana&#10;Ben&#10;Carla" ${L?'disabled':''}></textarea><button class="btn pri" id="addn" ${L?'disabled':''}>Add names</button>${L?'<p class="muted">The draw is done, so names are locked. Reset the draw to add or remove people.</p>':''}</div>
+  <div class="card"><h3>Members (${D.members.length})</h3>${D.members.length?D.members.slice().sort(byName).map(m=>`<div class="row"><div><b>${esc(m.name)}</b><div class="muted">${m.wish?esc(m.wish.slice(0,50)):'No wishlist'}</div></div><span class="badge">${D.assign[m.id]?(m.revealed?'revealed':'not revealed'):'not drawn'}</span><button class="btn sm sec" data-ed="${m.id}">Edit</button>${L?'':`<button class="btn sm dan" data-rm="${m.id}" aria-label="Remove ${esc(m.name)}">✕</button>`}</div>`).join(''):'<p class="muted">No names yet.</p>'}</div>
+  <div class="card"><h3>Exclusions</h3><p class="muted">Pairs who must not draw each other (couples, siblings).</p>${L?'':`<div class="pair"><select id="xa"><option value="">Person A</option>${opts}</select><select id="xb"><option value="">Person B</option>${opts}</select></div><button class="btn sec" id="xadd">Add pair</button>`}<div>${D.excl.map(([a,b],i)=>`<span class="chip">${esc(nm(a))} ↔ ${esc(nm(b))}${L?'':`<button data-xr="${i}" aria-label="Remove pair">✕</button>`}</span>`).join('')||'<p class="muted">None.</p>'}</div></div>`};
+W.members=()=>{
+  $('#addn')&&($('#addn').onclick=()=>{const lines=$('#names').value.split('\n');let r;run(async()=>{r=await update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';const have=new Set(d.members.map(m=>m.name.toLowerCase())),skip=[];let add=0;lines.forEach(n=>{n=n.trim().replace(/\s+/g,' ').slice(0,60);if(!n)return;if(have.has(n.toLowerCase()))return skip.push(n);have.add(n.toLowerCase());d.members.push({id:uid(),name:n,wish:'',avoid:'',revealed:false});add++});if(d.members.length>60)throw 'LIMIT';return{add,skip}});toast(`${r.add} added`+(r.skip.length?`. Skipped duplicates: ${r.skip.join(', ')}`:''))})});
+  on('[data-ed]',b=>{const m=M(b.dataset.ed);dlg('Edit member',`<label for="en">Name</label><input id="en" maxlength="60" value="${esc(m.name)}"><label for="ew">Wishlist</label><textarea id="ew" rows="3" maxlength="500">${esc(m.wish)}</textarea><label for="ea">Please don't give</label><input id="ea" maxlength="200" value="${esc(m.avoid)}">`,[{t:'Cancel'},{t:'Save',c:'pri',fn:()=>{const n=$('#en').value.trim().replace(/\s+/g,' ');if(!n){toast(ERR.EMPTY,1);return false}return run(()=>update(d=>{if(d.members.some(x=>x.id!==m.id&&x.name.toLowerCase()===n.toLowerCase()))throw 'DUP';const x=d.members.find(y=>y.id===m.id);x.name=n;x.wish=$('#ew').value.trim().slice(0,500);x.avoid=$('#ea').value.trim().slice(0,200)}),'Saved.')}}])});
+  on('[data-rm]',b=>ask('Remove member?',`Remove <b>${esc(nm(b.dataset.rm))}</b>? Their exclusions go too.`,'Remove',()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';const id=b.dataset.rm;d.members=d.members.filter(m=>m.id!==id);d.excl=d.excl.filter(p=>!p.includes(id))})));
+  $('#xadd')&&($('#xadd').onclick=()=>{const a=$('#xa').value,b=$('#xb').value;if(!a||!b||a===b)return toast('Pick two different people.',1);run(()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';if(!d.excl.some(p=>p.includes(a)&&p.includes(b)))d.excl.push([a,b])}),'Pair added.')});
+  on('[data-xr]',b=>run(()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';d.excl.splice(+b.dataset.xr,1)})))};
+
+V.event=()=>{const e=D.event;return`<div class="card"><label for="en">Event name</label><input id="en" maxlength="80" value="${esc(e.name)}"><label for="ed">Date and time</label><input id="ed" type="datetime-local" value="${esc(e.date)}"><label for="eb">Budget</label><input id="eb" maxlength="40" placeholder="₱300" value="${esc(e.budget)}"><label for="eo">Instructions</label><textarea id="eo" rows="4" maxlength="500">${esc(e.notes)}</textarea><label><input type="checkbox" id="es" style="width:auto;min-height:0" ${e.noSwap?'checked':''}> Block A↔B swaps (A draws B and B draws A)</label><label for="ep">New admin passcode (blank keeps the current one)</label><input id="ep" maxlength="30" autocomplete="off"><button class="btn pri" id="esv">Save settings</button></div><div class="card"><h3>Cloud connection</h3><p class="muted">Google Apps Script web app URL. When you change it, other devices follow the new URL the next time they open the app.</p><label for="cu">Web app URL</label><input id="cu" inputmode="url" autocomplete="off" value="${esc(API)}"><button class="btn pri" id="cus">Save and test</button><button class="btn sec" id="cus2">Share link for new devices</button></div>`};
+W.event=()=>{$('#cus').onclick=()=>changeApi($('#cu').value.trim());$('#cus2').onclick=shareLink;$('#esv').onclick=()=>{const n=$('#en').value.trim();if(!n)return toast('Event name is required.',1);run(()=>update(d=>{d.event={...d.event,name:n,date:$('#ed').value,budget:$('#eb').value.trim(),notes:$('#eo').value.trim(),noSwap:$('#es').checked};const p=$('#ep').value.trim();if(p)d.pass=p}),'Settings saved.')}};
+
+V.reqs=()=>{const P=pending(),H=D.reqs.filter(r=>r.status!=='pending').slice().reverse();
+  return`<div class="card"><h3>Waiting for approval</h3>${P.length?P.map(r=>`<div class="row"><div><b>${esc(nm(r.giver))}</b> wants a new giftee${r.reason?`<div class="muted">${esc(r.reason)}</div>`:''}</div><button class="btn sm pri" data-ap="${r.id}">Approve</button><button class="btn sm dan" data-dc="${r.id}">Decline</button></div>`).join(''):'<p class="muted">No pending requests.</p>'}</div><div class="card"><h3>History</h3>${H.length?H.map(r=>`<div class="row"><div>${esc(nm(r.giver))}</div><span class="badge">${r.status}</span></div>`).join(''):'<p class="muted">Nothing yet.</p>'}</div>`};
+W.reqs=()=>{
+  on('[data-ap]',b=>{let res;run(async()=>{res=await update(d=>{const q=d.reqs.find(x=>x.id===b.dataset.ap);if(!q||q.status!=='pending')return'GONE';const a=d.assign,g=q.giver,old=a[g],now=new Date().toISOString();
+    const c=shuf(Object.keys(a).filter(x=>x!==g)).filter(x=>{const t={...a};t[g]=a[x];t[x]=old;return validAssign(d,t)});
+    if(!c.length){q.status='declined';q.note='no valid swap';return'NONE'}
+    const x=c[0];a[g]=a[x];a[x]=old;q.status='approved';[g,x].forEach(i=>d.members.find(m=>m.id===i).changedAt=now);return'OK'});
+    toast(res==='OK'?'Approved. The two giftees were swapped.':res==='NONE'?'No valid swap is possible, so the request was declined.':'Already handled.',res==='NONE')})});
+  on('[data-dc]',b=>run(()=>update(d=>{const q=d.reqs.find(x=>x.id===b.dataset.dc);if(q)q.status='declined'}),'Declined.'))};
+
+V.draw=()=>{const L=drawn(),t=D.members.length,r=D.members.filter(m=>m.revealed),pn=D.members.filter(m=>!m.revealed).map(m=>esc(m.name));
+  return`<div class="card"><h3>${L?'Draw is done':'Not drawn yet'}</h3>${L?`<p class="muted">${r.length} of ${t} revealed</p><div class="bar"><i style="width:${t?r.length/t*100:0}%"></i></div><p class="muted">Not yet: ${pn.join(', ')||'everyone has revealed'}</p>`:'<p class="muted">Members can also draw on their own by tapping the button.</p>'}${L?'':'<button class="btn pri" id="rd">Run draw now</button>'}${L?'<button class="btn dan" id="rs">Reset draw</button>':''}</div>
+  <div class="card"><h3>Print and save</h3><button class="btn sec" id="p1">Print members and wishlists</button>${L?'<button class="btn sec" id="p2">Print draw results</button>':''}<button class="btn sec" id="s1">Save full list (.txt)</button><button class="btn sec" id="s2">Download backup (.json)</button><p class="muted">Data is stored as plain text in your Google Sheet. Anyone with the web app URL can read it, so keep the link private.</p></div>`};
+W.draw=()=>{
+  $('#rd')&&($('#rd').onclick=()=>ask('Run the draw?','Names are locked after this.','Run draw',()=>update(doDraw)));
+  $('#rs')&&($('#rs').onclick=()=>ask('Reset the draw?','This clears all results and reveal status. Members can draw again.','Reset',()=>update(d=>{d.assign={};d.drawnAt='';d.reqs=[];d.members.forEach(m=>{m.revealed=false;delete m.changedAt;delete m.revealedAt})}),'RESET'));
+  $('#p1').onclick=()=>printDoc('Members and wishlists',`<table><tr><th>Name</th><th>Wishlist</th><th>Please don't give</th></tr>${D.members.slice().sort(byName).map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.wish)}</td><td>${esc(m.avoid)}</td></tr>`).join('')}</table>`);
+  $('#p2')&&($('#p2').onclick=()=>printDoc('Draw results',`<table><tr><th>Giver</th><th>Giftee</th><th>Giftee's wishlist</th></tr>${D.members.slice().sort(byName).map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(nm(D.assign[m.id]))}</td><td>${esc(M(D.assign[m.id])?.wish)}</td></tr>`).join('')}</table>`));
+  $('#s1').onclick=()=>dl(`${slug(D.event.name)}-list.txt`,[D.event.name,D.event.date?'Exchange: '+fdt(D.event.date):'',D.event.budget?'Budget: '+D.event.budget:'','',...D.members.slice().sort(byName).map(m=>`${m.name}${drawn()?' -> '+nm(D.assign[m.id]):''}\n  Wishlist: ${m.wish||'-'}\n  Please don't give: ${m.avoid||'-'}`)].join('\n'));
+  $('#s2').onclick=()=>dl(`${slug(D.event.name)}-backup.json`,JSON.stringify(D,null,2),'application/json')};
+function printDoc(title,body){$('#print').innerHTML=`<h2>${esc(D.event.name)}</h2><p>${esc(title)}${D.event.date?' | '+esc(fdt(D.event.date)):''}</p>${body}`;setTimeout(()=>print(),60)}
+
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy&&!$('.ov'))refresh()});
+API?refresh():render();
+</script>
+</body>
+</html>

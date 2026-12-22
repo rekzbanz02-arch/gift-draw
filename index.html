@@ -78,20 +78,19 @@ body.busy .btn{opacity:.55;pointer-events:none}
 <div id="toast" role="status"></div>
 <div id="print"></div>
 <script>
-/* ===== SETUP: deploy Code.gs as an Apps Script web app, then either paste its URL as DEFAULT_API below
-   or open the app and paste it on the Connect screen. Admin > Event > Cloud connection changes it later. ===== */
-const DEFAULT_API='';
+/* ===== SETUP: deploy Code.gs as an Apps Script web app, then paste its URL (ends with /exec) between the quotes below.
+   Every device then uses it automatically. If you leave it empty, the app shows a Connect screen instead. ===== */
+const DEFAULT_API='https://script.google.com/macros/s/AKfycbzM9KIFE5JgcT4FeAhCQSO2i2QAQfS2YQnJ68zUil600uZujeQjaQSJQr9Vs7mk0wRG/exec';
 let API='';try{API=localStorage.getItem('gd_api')||''}catch(e){}
 (function(){const m=location.hash.match(/api=([^&]+)/)||location.search.match(/[?&]api=([^&]+)/);if(m){try{API=decodeURIComponent(m[1]);localStorage.setItem('gd_api',API)}catch(e){}history.replaceState(null,'',location.pathname)}})();
-const SERVED=!!window.__API__;
-if(SERVED)API=window.__API__;else if(!API)API=DEFAULT_API;
+if(!API)API=DEFAULT_API;
 const setApi=u=>{API=u;try{localStorage.setItem('gd_api',u)}catch(e){}};
 
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,8),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const base=()=>({event:{name:'Pamasko Draw',date:'',budget:'',notes:'',noSwap:true,catMode:'any'},pass:'admin123',apiUrl:window.__API__||'',cats:[],members:[],excl:[],assign:{},reqs:[],drawnAt:''});
+const base=()=>({event:{name:'Pamasko Draw',date:'',budget:'',notes:'',noSwap:true,catMode:'any'},pass:'admin123',apiUrl:'',cats:[],members:[],excl:[],assign:{},reqs:[],drawnAt:''});
 const norm=j=>{j=j.record||j;const b=base();return{...b,...j,event:{...b.event,...(j.event||{})}}};
 const ERR={TOO_FEW:'Need at least 3 names to draw.',IMPOSSIBLE:"Can't make a valid draw. Try removing some exclusions.",LOCKED:'The draw is done. Reset it first to change names.',ALREADY:'The draw has already been run.',LIMIT:'Maximum is 60 names.',BUSY:'Too many people at once. Please try again.',NOROW:'Database not set up yet. Run the SQL setup in Supabase.',DUP:'That name already exists.',EMPTY:'Please fill in the required field.'};
 const msgOf=e=>String(e).startsWith('GROUP_FEW:')?'Each category needs at least 3 people. Too few in: '+String(e).slice(10):ERR[e]||'Something went wrong. Please try again.';
@@ -104,7 +103,7 @@ const sep=u=>u.includes('?')?'&':'?';
 async function call(u,opt){let r;try{r=await fetch(u,opt)}catch(e){window.dbg='network or CORS: '+e.message;throw 'NET'}if(!r.ok){window.dbg='HTTP '+r.status;throw 'NET'}try{return await r.json()}catch(e){window.dbg='not JSON. In Apps Script deploy as Web app, access = Anyone';throw 'NET'}}
 const getDoc=async u=>{const j=await call(u+sep(u)+'action=get&t='+Date.now(),{cache:'no-store'});if(!j.ok){window.dbg=j.error||'server error';throw 'NET'}return j};
 async function loadRow(hop=0){const j=await getDoc(API),d=norm(j.data||{});
-  if(d.apiUrl&&d.apiUrl!==API&&hop<2&&!SERVED){const old=API;setApi(d.apiUrl);try{return await loadRow(hop+1)}catch(e){setApi(old)}}
+  if(d.apiUrl&&d.apiUrl!==API&&hop<2){const old=API;setApi(d.apiUrl);try{return await loadRow(hop+1)}catch(e){setApi(old)}}
   return{d,v:j.version}}
 async function load(){return(await loadRow()).d}
 async function save(d,v){const j=await call(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'save',version:v,data:d})});if(j.ok){D=d;return true}if(j.conflict)return false;if(j.error==='BUSY')throw 'BUSY';window.dbg=j.error||'save failed';throw 'NET'}
@@ -119,8 +118,7 @@ const catName=id=>D.cats.find(c=>c.id===id)?.name||'';
 const fdt=v=>v?new Date(v).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):'';
 const app=h=>{$('#app').innerHTML=h};
 function toast(m,err){const t=$('#toast');t.textContent=m;t.className=err?'err':'';t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',4000)}
-function dl(name,text,type='text/plain'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type+';charset=utf-8'}));a.download=name;document.body.appendChild(a);a.click();a.remove();
-  if(SERVED)setTimeout(()=>dlg('Download','<p class="muted">If the file did not download, copy the text below.</p><textarea readonly rows="8" id="dt">'+esc(text)+'</textarea>',[{t:'Copy',c:'pri',fn:()=>{$('#dt').select();navigator.clipboard?.writeText(text).then(()=>toast('Copied.'),()=>{});return false}},{t:'Close'}]),700)}
+function dl(name,text,type='text/plain'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type+';charset=utf-8'}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
 const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'file';
 function dlg(t,b,btns=[]){const o=document.createElement('div');o.className='ov';o.innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(t)}"><h3>${esc(t)}</h3><div>${b}</div><div class="acts"></div></div>`;const a=o.querySelector('.acts');btns.forEach(x=>{const e=document.createElement('button');e.className='btn '+(x.c||'sec');e.textContent=x.t;e.onclick=async()=>{if(await x.fn?.(o)!==false)o.remove()};a.appendChild(e)});document.body.appendChild(o);o.querySelector('input,textarea')?.focus();return o}
 function ask(t,msg,label,fn,word){dlg(t,`<p>${msg}</p>${word?`<label>Type ${word} to confirm</label><input id="cw" autocomplete="off">`:''}`,[{t:'Cancel'},{t:label,c:'dan',fn:async()=>{if(word&&$('#cw').value.trim()!==word){toast(`Type ${word} to confirm.`,1);return false}return await run(fn)}}])}
@@ -211,7 +209,7 @@ async function changeApi(u){
     setApi(u);
     if(!nj.version&&!(await save({...cur,apiUrl:u},0)))throw 'BUSY'},'Cloud URL saved. Other devices will follow it when they open the app.')}
 function shareLink(){
-  const l=SERVED?API:location.href.split('#')[0].split('?')[0]+'#api='+encodeURIComponent(API);
+  const l=location.href.split('#')[0].split('?')[0]+'#api='+encodeURIComponent(API);
   dlg('Share link','<p class="muted">Send this link to members. It opens the app already connected.</p><textarea readonly rows="4" id="sl">'+esc(l)+'</textarea>',[{t:'Copy',c:'pri',fn:()=>{$('#sl').select();navigator.clipboard?.writeText(l).then(()=>toast('Link copied.'),()=>toast('Select and copy the link.',1));return false}},{t:'Close'}])}
 
 /* ===== admin ===== */
@@ -250,7 +248,7 @@ W.members=()=>{
   $('#xadd')&&($('#xadd').onclick=()=>{const a=$('#xa').value,b=$('#xb').value;if(!a||!b||a===b)return toast('Pick two different people.',1);run(()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';if(!d.excl.some(p=>p.includes(a)&&p.includes(b)))d.excl.push([a,b])}),'Pair added.')});
   on('[data-xr]',b=>run(()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';d.excl.splice(+b.dataset.xr,1)})))};
 
-V.event=()=>{const e=D.event;return`<div class="card"><label for="en">Event name</label><input id="en" maxlength="80" value="${esc(e.name)}"><label for="ed">Date and time</label><input id="ed" type="datetime-local" value="${esc(e.date)}"><label for="eb">Budget</label><input id="eb" maxlength="40" placeholder="₱300" value="${esc(e.budget)}"><label for="eo">Instructions</label><textarea id="eo" rows="4" maxlength="500">${esc(e.notes)}</textarea><label><input type="checkbox" id="es" style="width:auto;min-height:0" ${e.noSwap?'checked':''}> Block A↔B swaps (A draws B and B draws A)</label><label for="ep">New admin passcode (blank keeps the current one)</label><input id="ep" maxlength="30" autocomplete="off"><button class="btn pri" id="esv">Save settings</button></div>${SERVED?'<div class="card"><h3>Cloud connection</h3><p class="muted">This page is served by your Apps Script, so the web app URL is saved in the Sheet automatically. Members only need this page link.</p><button class="btn sec" id="cus2">Copy page link</button></div>':`<div class="card"><h3>Cloud connection</h3><p class="muted">Google Apps Script web app URL. When you change it, other devices follow the new URL the next time they open the app.</p><label for="cu">Web app URL</label><input id="cu" inputmode="url" autocomplete="off" value="${esc(API)}"><button class="btn pri" id="cus">Save and test</button><button class="btn sec" id="cus2">Share link for new devices</button></div>`}`};
+V.event=()=>{const e=D.event;return`<div class="card"><label for="en">Event name</label><input id="en" maxlength="80" value="${esc(e.name)}"><label for="ed">Date and time</label><input id="ed" type="datetime-local" value="${esc(e.date)}"><label for="eb">Budget</label><input id="eb" maxlength="40" placeholder="₱300" value="${esc(e.budget)}"><label for="eo">Instructions</label><textarea id="eo" rows="4" maxlength="500">${esc(e.notes)}</textarea><label><input type="checkbox" id="es" style="width:auto;min-height:0" ${e.noSwap?'checked':''}> Block A↔B swaps (A draws B and B draws A)</label><label for="ep">New admin passcode (blank keeps the current one)</label><input id="ep" maxlength="30" autocomplete="off"><button class="btn pri" id="esv">Save settings</button></div><div class="card"><h3>Cloud connection</h3><p class="muted">Google Apps Script web app URL. When you change it, other devices follow the new URL the next time they open the app.</p><label for="cu">Web app URL</label><input id="cu" inputmode="url" autocomplete="off" value="${esc(API)}"><button class="btn pri" id="cus">Save and test</button><button class="btn sec" id="cus2">Share link for new devices</button></div>`};
 W.event=()=>{$('#cus')&&($('#cus').onclick=()=>changeApi($('#cu').value.trim()));$('#cus2').onclick=shareLink;$('#esv').onclick=()=>{const n=$('#en').value.trim();if(!n)return toast('Event name is required.',1);run(()=>update(d=>{d.event={...d.event,name:n,date:$('#ed').value,budget:$('#eb').value.trim(),notes:$('#eo').value.trim(),noSwap:$('#es').checked};const p=$('#ep').value.trim();if(p)d.pass=p}),'Settings saved.')}};
 
 V.reqs=()=>{const P=pending(),H=D.reqs.filter(r=>r.status!=='pending').slice().reverse();

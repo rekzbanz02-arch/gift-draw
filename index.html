@@ -92,12 +92,22 @@ const uid=()=>Math.random().toString(36).slice(2,8),sleep=ms=>new Promise(r=>set
 const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const base=()=>({event:{name:'Pamasko Draw',date:'',budget:'',notes:'',noSwap:true,catMode:'any',drawAll:false,orgView:false},pass:'admin123',apiUrl:'',cats:[],members:[],excl:[],assign:{},reqs:[],drawnAt:''});
 const norm=j=>{j=j.record||j;const b=base();return{...b,...j,event:{...b.event,...(j.event||{})}}};
-const ERR={TOO_FEW:'Need at least 3 names to draw.',IMPOSSIBLE:"Can't make a valid draw. Try removing some exclusions.",LOCKED:'Drawing has started. Reset the draw first to change this.',ALREADY:'The draw has already been run.',LIMIT:'Maximum is 60 names.',BUSY:'Too many people at once. Please try again.',NOROW:'Database not set up yet. Run the SQL setup in Supabase.',DUP:'That name already exists.',EMPTY:'Please fill in the required field.'};
+const ERR={TOO_FEW:'Need at least 3 names to draw.',IMPOSSIBLE:"Can't make a valid draw. Try removing some exclusions.",LOCKED:'Drawing has started. Reset the draw first to change this.',ALREADY:'The draw has already been run.',LIMIT:'Maximum is 60 names.',BUSY:'Too many people at once. Please try again.',NOROW:'Database not set up yet. Run the SQL setup in Supabase.',DUP:'That name already exists.',EMPTY:'Please fill in the required field.',BADCODE:'Wrong code. Check your saved text file or ask the admin.',HASCODE:'This name already has a code. Please enter it.',GONE:'That name is no longer on the list.'};
 const msgOf=e=>String(e).startsWith('GROUP_FEW:')?'Each category needs at least 3 people. Too few in: '+String(e).slice(10):ERR[e]||'Something went wrong. Please try again.';
 let D=base(),me=null,isAdmin=false,tab='members',busy=false;
 try{me=localStorage.getItem('gd_me')}catch(e){}
 const setMe=v=>{me=v;try{v?localStorage.setItem('gd_me',v):localStorage.removeItem('gd_me')}catch(e){}};
 
+/* ===== personal codes ===== */
+let codes={};try{codes=JSON.parse(localStorage.getItem('gd_codes'))||{}}catch(e){}
+const saveCode=(id,c)=>{codes[id]=c;try{localStorage.setItem('gd_codes',JSON.stringify(codes))}catch(e){}};
+const newCode=d=>{const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let c;do{c=[...crypto.getRandomValues(new Uint8Array(4))].map(n=>A[n%32]).join('')}while(d.members.some(m=>m.code===c));return c};
+const codeFile=m=>dl(`gift-draw-code-${slug(m.name)}.txt`,`${D.event.name}\nName: ${m.name}\nYour code: ${m.code}\n\nKeep this. You need it to log in on another phone. Do not share it.`);
+async function claim(id){
+  let c;const ok=await run(async()=>{c=await update(d=>{const x=d.members.find(y=>y.id===id);if(!x)throw 'GONE';if(x.code)throw 'HASCODE';return x.code=newCode(d)});saveCode(id,c);setMe(id)});
+  if(!ok)return refresh();
+  const m=M(id);codeFile(m);
+  dlg('Your personal code',`<div class="big nm" style="text-align:center">${esc(c)}</div><p class="muted">Keep it secret. You need it to log in on another phone. If no file was saved, tap Save or take a screenshot.</p>`,[{t:'Save .txt',fn:()=>{codeFile(m);return false}},{t:'Done',c:'pri'}])}
 /* ===== Google Apps Script (Code.gs) ===== */
 const sep=u=>u.includes('?')?'&':'?';
 async function call(u,opt){let r;try{r=await fetch(u,opt)}catch(e){window.dbg='network or CORS: '+e.message;throw 'NET'}if(!r.ok){window.dbg='HTTP '+r.status;throw 'NET'}try{return await r.json()}catch(e){window.dbg='not JSON. In Apps Script deploy as Web app, access = Anyone';throw 'NET'}}
@@ -142,10 +152,27 @@ function solve(d,fix=d.assign){
   const res={};for(const g of d.event.catMode==='same'?Object.values(by):[ids]){const r=drawGroup(d,g,bad,fix);if(!r)return null;Object.assign(res,r)}return res}
 const catOf=(d,id)=>d.members.find(m=>m.id===id)?.cat||'';
 function validAssign(d,t){const bad=badSet(d);return Object.keys(t).every(g=>t[g]!==g&&!bad.has(g+'>'+t[g])&&!(d.event.noSwap&&t[t[g]]===g)&&(d.event.catMode!=='same'||catOf(d,g)===catOf(d,t[g])))}
+function checkGroups(d){
+  if(d.event.catMode==='same'){const c={};d.members.forEach(m=>c[m.cat||'']=(c[m.cat||'']||0)+1);const few=Object.keys(c).filter(k=>c[k]<3).map(k=>(d.cats.find(x=>x.id===k)?.name||'No category')+' ('+c[k]+')');if(few.length)throw 'GROUP_FEW:'+few.join(', ')}
+}
+// Run after any change. Keeps existing picks where possible; returns how many had to change.
+function keepValid(d){
+  const old={...d.assign},givers=shuf(Object.keys(old));if(!givers.length)return 0;
+  checkGroups(d);
+  const seen=id=>d.members.find(m=>m.id===id)?.revealed?1:0;givers.sort((a,b)=>seen(a)-seen(b)); // unseen picks move first
+  const bad=badSet(d),kept={...old};
+  givers.forEach(g=>{const t=kept[g];if(bad.has(g+'>'+t)||(d.event.noSwap&&kept[t]===g)||(d.event.catMode==='same'&&catOf(d,g)!==catOf(d,t)))delete kept[g]});
+  let full=solve(d,kept);
+  if(!full)for(const g of givers){const t={...kept};delete t[g];if(full=solve(d,t))break}
+  if(!full)for(const g of givers){delete kept[g];if(full=solve(d,kept))break}
+  if(!full)throw 'IMPOSSIBLE';
+  let n=0;givers.forEach(g=>{d.assign[g]=full[g];if(full[g]!==old[g]){n++;const m=d.members.find(x=>x.id===g);if(m.revealed)m.changedAt=new Date().toISOString()}});
+  return n}
+const change=(mut,msg)=>run(async()=>{const n=await update(d=>{mut(d);return keepValid(d)});toast(msg+(n?` ${n} existing pick(s) changed.`:''))});
 const allDrawn=d=>d.members.length>0&&d.members.every(m=>d.assign[m.id]);
 // only = one giver's id (writes just their record); empty = everyone still waiting
 function doDraw(d,only){if(only?d.assign[only]:allDrawn(d))throw 'ALREADY';if(d.members.length<3)throw 'TOO_FEW';
-  if(d.event.catMode==='same'){const c={};d.members.forEach(m=>c[m.cat||'']=(c[m.cat||'']||0)+1);const few=Object.keys(c).filter(k=>c[k]<3).map(k=>(d.cats.find(x=>x.id===k)?.name||'No category')+' ('+c[k]+')');if(few.length)throw 'GROUP_FEW:'+few.join(', ')}
+  checkGroups(d);
   const a=solve(d);if(!a)throw 'IMPOSSIBLE';if(only)d.assign[only]=a[only];else d.assign=a;d.drawnAt=d.drawnAt||new Date().toISOString()}
 
 /* ===== views ===== */
@@ -153,11 +180,13 @@ function info(){const e=D.event,l=[e.date&&'📅 '+esc(fdt(e.date)),e.budget&&'�
 function render(){
   $('#ttl').textContent='🎁 '+D.event.name;document.title=D.event.name;
   if(!API)connectScreen();
-  else{const m=me&&M(me);if(!m){if(me)setMe(null);login()}else home(m)}
+  else{const m=me&&M(me);if(!m||!m.code||codes[m.id]!==m.code){if(me)setMe(null);login()}else home(m)}
   if($('.adm'))renderAdmin()}
 function login(){
-  app(`<div class="card"><h2>${esc(D.event.name)}</h2>${info()}</div><div class="card"><label for="who">Who are you?</label><select id="who"><option value="">Select your name…</option>${D.members.slice().sort(byName).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><button class="btn pri" id="go">Continue</button>${D.members.length?'':'<p class="muted">No names yet. The admin adds them under ⋮ › Admin panel.</p>'}</div>`);
-  $('#go').onclick=()=>{const v=$('#who').value;if(!v)return toast('Select your name first.',1);setMe(v);render()}}
+  app(`<div class="card"><h2>${esc(D.event.name)}</h2>${info()}</div><div class="card"><label for="who">Who are you?</label><select id="who"><option value="">Select your name…</option>${D.members.slice().sort(byName).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><label for="pc">Your code</label><input id="pc" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="4 characters"><p class="muted">First time? Leave the code empty and we will make one for you.</p><button class="btn pri" id="go">Continue</button>${D.members.length?'':'<p class="muted">No names yet. The admin adds them under ⋮ › Admin panel.</p>'}</div>`);
+  $('#who').onchange=e=>$('#pc').value=codes[e.target.value]||'';
+  $('#go').onclick=()=>{const v=$('#who').value,c=$('#pc').value.trim().toUpperCase();if(!v)return toast('Select your name first.',1);if(!M(v).code)return claim(v);if(!c)return toast('Enter your code.',1);
+    run(async()=>{D=await load();if(M(v)?.code!==c)throw 'BADCODE';saveCode(v,c);setMe(v)}).then(ok=>{if(!ok&&$('#who')){$('#who').value=v;$('#pc').value=c}})}}
 function home(m){
   const a=D.assign[m.id],r=D.reqs.filter(x=>x.giver===m.id).pop(),pend=r&&r.status==='pending';
   const seen=a&&m.revealed;
@@ -166,13 +195,14 @@ function home(m){
   <div class="card">${seen?`${m.changedAt?`<p class="notes">The admin updated your giftee on ${esc(fdt(m.changedAt))}. Tap below to see the new one.</p>`:''}<p>You already drew your giftee.</p><button class="btn pri" id="view">🎁 View my giftee</button><button class="btn sec" id="sv">Save as text file</button>`
    :D.members.length<3?'<p>Waiting for the admin to add at least 3 names.</p>':'<p>Tap to draw your giftee. It is final!</p><button class="btn pri" id="draw">🎁 Draw my giftee</button>'}</div>${rq}
   <div class="card"><h3>My wishlist</h3><p class="muted">Your Santa will see this.</p><label for="wish">Gift ideas</label><textarea id="wish" rows="3" maxlength="500">${esc(m.wish)}</textarea><label for="avoid">Please don't give me</label><input id="avoid" maxlength="200" value="${esc(m.avoid)}"><button class="btn sec" id="sw">Save wishlist</button></div>
+  <div class="card"><h3>My code: ${esc(m.code)}</h3><button class="btn sec" id="mc">Save code as text file</button></div>
   <button class="btn lnk" id="swi">Not ${esc(m.name)}? Switch giver</button>`);
   $('#draw')&&($('#draw').onclick=()=>drawFlow(true));
   $('#view')&&($('#view').onclick=()=>drawFlow(false));
   $('#sv')&&($('#sv').onclick=()=>dl(`gift-draw-${slug(m.name)}.txt`,txt(m)));
   $('#rq')&&($('#rq').onclick=()=>dlg('Request a different giftee','<label for="rs">Reason (optional)</label><textarea id="rs" rows="3" maxlength="200"></textarea><p class="muted">The admin must approve. You may get a different person.</p>',[{t:'Cancel'},{t:'Send request',c:'pri',fn:()=>run(()=>update(d=>{if(d.reqs.some(x=>x.giver===m.id&&x.status==='pending'))return;d.reqs.push({id:uid(),giver:m.id,reason:$('#rs').value.trim().slice(0,200),at:new Date().toISOString(),status:'pending'})}),'Request sent.')}]));
   $('#sw').onclick=()=>run(()=>update(d=>{const x=d.members.find(y=>y.id===m.id);x.wish=$('#wish').value.trim().slice(0,500);x.avoid=$('#avoid').value.trim().slice(0,200)}),'Wishlist saved.');
-  $('#swi').onclick=switchGiver}
+  $('#mc').onclick=()=>codeFile(m);$('#swi').onclick=switchGiver}
 function switchGiver(){setMe(null);$('#menu').classList.remove('on');render()}
 function txt(m){
   const g=M(D.assign[m.id]),e=D.event;
@@ -181,7 +211,7 @@ function txt(m){
 /* ===== draw + reveal ===== */
 async function drawFlow(first){
   if(busy)return;busy=true;
-  const job=(async()=>{if(first){await update(d=>{const x=d.members.find(y=>y.id===me);if(!x)throw 'GONE';if(!d.assign[me])doDraw(d,d.event.drawAll?null:me);if(!x.revealed){x.revealed=true;x.revealedAt=new Date().toISOString()}});await sleep(400)}D=await load()})();
+  const job=(async()=>{if(first){await update(d=>{const x=d.members.find(y=>y.id===me);if(!x)throw 'GONE';if(x.code!==codes[me])throw 'BADCODE';if(!d.assign[me])doDraw(d,d.event.drawAll?null:me);if(!x.revealed){x.revealed=true;x.revealedAt=new Date().toISOString()}});await sleep(400)}D=await load()})();
   job.catch(()=>{});
   const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;let skip=calm||!first;
   const o=document.createElement('div');o.className='ov dim';
@@ -228,7 +258,7 @@ function showAdmin(){if(!$('.adm')){const p=document.createElement('div');p.clas
 const pending=()=>D.reqs.filter(r=>r.status==='pending');
 function renderAdmin(){
   const p=$('.adm');if(!p)return;const n=pending().length;
-  const T=[['members','People'],['event','Event'],['reqs','Requests'+(n?` (${n})`:'')],['draw','Draw']];
+  const T=[['members','People'],['event','Event'],['reqs','Requests'+(n?` (${n})`:'')],['draw','Draw'],['codes','Codes']];
   p.innerHTML=`<div class="ah"><h2>Admin</h2><button class="btn sm sec" id="ax">Close</button></div><div class="tabs">${T.map(([k,l])=>`<button class="tab${k===tab?' on':''}" data-t="${k}">${l}</button>`).join('')}</div><div id="ab">${V[tab]()}</div>`;
   $$('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;renderAdmin()});$('#ax').onclick=()=>p.remove();W[tab]()}
 const on=(s,f)=>$$('.adm '+s).forEach(b=>b.onclick=()=>f(b));
@@ -237,24 +267,24 @@ const V={},W={};
 let catF='all';
 V.members=()=>{const L=drawn(),opts=D.members.slice().sort(byName).map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join(''),co=D.cats.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
   const list=D.members.filter(m=>catF==='all'||(catF==='none'?!m.cat:m.cat===catF)).sort(byName),cm=D.event.catMode;
-  return`<div class="card"><label for="nc">Category for these names</label><select id="nc" ${L?'disabled':''}><option value="">No category</option>${co}</select><label for="names">Add names (one per line)</label><textarea id="names" rows="4" placeholder="Ana&#10;Ben&#10;Carla" ${L?'disabled':''}></textarea><button class="btn pri" id="addn" ${L?'disabled':''}>Add names</button>${L?'<p class="muted">The draw is done, so names and categories are locked. Reset the draw to change them.</p>':''}</div>
-  <div class="card"><h3>Categories</h3><p class="muted">Group people by age range, gender, team and so on. Pick a category when adding names, or in Edit.</p>${L?'':'<input id="cn" maxlength="40" placeholder="e.g. Kids 5-10" aria-label="Category name"><button class="btn pri" id="cadd">Add category</button>'}<div>${D.cats.map(c=>`<span class="chip">${esc(c.name)} (${D.members.filter(m=>m.cat===c.id).length})${L?'':`<button data-cr="${c.id}" aria-label="Remove ${esc(c.name)}">✕</button>`}</span>`).join('')||'<p class="muted">None yet.</p>'}</div>
-  <label for="cm">How the draw works</label><select id="cm" ${L?'disabled':''}><option value="any" ${cm==='any'?'selected':''}>Everyone can draw anyone</option><option value="same" ${cm==='same'?'selected':''}>Draw only within the same category</option></select>${cm==='same'?'<p class="muted">Each category needs at least 3 people, and people with no category count as one group.</p>':''}</div>
+  return`<div class="card"><label for="nc">Category for these names</label><select id="nc"><option value="">No category</option>${co}</select><label for="names">Add names (one per line)</label><textarea id="names" rows="4" placeholder="Ana&#10;Ben&#10;Carla"></textarea><button class="btn pri" id="addn">Add names</button>${L?'<p class="muted">Drawing has started. New names or rules may give some people a new giftee. Removing a name needs a reset.</p>':''}</div>
+  <div class="card"><h3>Categories</h3><p class="muted">Group people by age range, gender, team and so on. Pick a category when adding names, or in Edit.</p>${'<input id="cn" maxlength="40" placeholder="e.g. Kids 5-10" aria-label="Category name"><button class="btn pri" id="cadd">Add category</button>'}<div>${D.cats.map(c=>`<span class="chip">${esc(c.name)} (${D.members.filter(m=>m.cat===c.id).length})${`<button data-cr="${c.id}" aria-label="Remove ${esc(c.name)}">✕</button>`}</span>`).join('')||'<p class="muted">None yet.</p>'}</div>
+  <label for="cm">How the draw works</label><select id="cm"><option value="any" ${cm==='any'?'selected':''}>Everyone can draw anyone</option><option value="same" ${cm==='same'?'selected':''}>Draw only within the same category</option></select>${cm==='same'?'<p class="muted">Each category needs at least 3 people, and people with no category count as one group.</p>':''}</div>
   <div class="card"><h3>Members (${D.members.length})</h3>${D.cats.length?`<select id="cf" aria-label="Filter by category"><option value="all">All categories</option><option value="none">No category</option>${co}</select>`:''}${list.length?list.map(m=>`<div class="row"><div><b>${esc(m.name)}</b><div class="muted">${m.cat?esc(catName(m.cat))+' · ':''}${m.wish?esc(m.wish.slice(0,50)):'No wishlist'}</div></div><span class="badge">${D.assign[m.id]?(m.revealed?'revealed':'not revealed'):'not drawn'}</span><button class="btn sm sec" data-ed="${m.id}">Edit</button>${L?'':`<button class="btn sm dan" data-rm="${m.id}" aria-label="Remove ${esc(m.name)}">✕</button>`}</div>`).join(''):'<p class="muted">No names to show.</p>'}</div>
-  <div class="card"><h3>Exclusions</h3><p class="muted">Pairs who must not draw each other (couples, siblings).</p>${L?'':`<div class="pair"><select id="xa"><option value="">Person A</option>${opts}</select><select id="xb"><option value="">Person B</option>${opts}</select></div><button class="btn sec" id="xadd">Add pair</button>`}<div>${D.excl.map(([a,b],i)=>`<span class="chip">${esc(nm(a))} ↔ ${esc(nm(b))}${L?'':`<button data-xr="${i}" aria-label="Remove pair">✕</button>`}</span>`).join('')||'<p class="muted">None.</p>'}</div></div>`};
+  <div class="card"><h3>Exclusions</h3><p class="muted">Pairs who must not draw each other (couples, siblings).</p>${`<div class="pair"><select id="xa"><option value="">Person A</option>${opts}</select><select id="xb"><option value="">Person B</option>${opts}</select></div><button class="btn sec" id="xadd">Add pair</button>`}<div>${D.excl.map(([a,b],i)=>`<span class="chip">${esc(nm(a))} ↔ ${esc(nm(b))}${`<button data-xr="${i}" aria-label="Remove pair">✕</button>`}</span>`).join('')||'<p class="muted">None.</p>'}</div></div>`};
 W.members=()=>{
   $('#cf')&&($('#cf').value=catF,$('#cf').onchange=e=>{catF=e.target.value;renderAdmin()});
-  $('#addn')&&($('#addn').onclick=()=>{const lines=$('#names').value.split('\n'),cat=$('#nc').value;let r;run(async()=>{r=await update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';const have=new Set(d.members.map(m=>m.name.toLowerCase())),skip=[];let add=0;lines.forEach(n=>{n=n.trim().replace(/\s+/g,' ').slice(0,60);if(!n)return;if(have.has(n.toLowerCase()))return skip.push(n);have.add(n.toLowerCase());d.members.push({id:uid(),name:n,wish:'',avoid:'',cat,revealed:false});add++});if(d.members.length>60)throw 'LIMIT';return{add,skip}});toast(`${r.add} added`+(r.skip.length?`. Skipped duplicates: ${r.skip.join(', ')}`:''))})});
-  $('#cadd')&&($('#cadd').onclick=()=>{const n=$('#cn').value.trim().replace(/\s+/g,' ').slice(0,40);if(!n)return toast(ERR.EMPTY,1);run(()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';if(d.cats.some(c=>c.name.toLowerCase()===n.toLowerCase()))throw 'DUP';d.cats.push({id:uid(),name:n})}),'Category added.')});
-  on('[data-cr]',b=>ask('Remove category?','People in it become uncategorized.','Remove',()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';const id=b.dataset.cr;d.cats=d.cats.filter(c=>c.id!==id);d.members.forEach(m=>{if(m.cat===id)m.cat=''})})));
-  $('#cm')&&($('#cm').onchange=e=>run(()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';d.event.catMode=e.target.value}),'Saved.'));
-  on('[data-ed]',b=>{const m=M(b.dataset.ed);dlg('Edit member',`<label for="en">Name</label><input id="en" maxlength="60" value="${esc(m.name)}"><label for="ec">Category</label><select id="ec" ${drawn()?'disabled':''}><option value="">No category</option>${D.cats.map(c=>`<option value="${c.id}" ${c.id===m.cat?'selected':''}>${esc(c.name)}</option>`).join('')}</select><label for="ew">Wishlist</label><textarea id="ew" rows="3" maxlength="500">${esc(m.wish)}</textarea><label for="ea">Please don't give</label><input id="ea" maxlength="200" value="${esc(m.avoid)}">`,[{t:'Cancel'},{t:'Save',c:'pri',fn:()=>{const n=$('#en').value.trim().replace(/\s+/g,' ');if(!n){toast(ERR.EMPTY,1);return false}return run(()=>update(d=>{if(d.members.some(x=>x.id!==m.id&&x.name.toLowerCase()===n.toLowerCase()))throw 'DUP';const x=d.members.find(y=>y.id===m.id);x.name=n;if(!Object.keys(d.assign).length)x.cat=$('#ec').value;x.wish=$('#ew').value.trim().slice(0,500);x.avoid=$('#ea').value.trim().slice(0,200)}),'Saved.')}}])});
+  $('#addn')&&($('#addn').onclick=()=>{const lines=$('#names').value.split('\n'),cat=$('#nc').value;let r;run(async()=>{r=await update(d=>{const have=new Set(d.members.map(m=>m.name.toLowerCase())),skip=[];let add=0;lines.forEach(n=>{n=n.trim().replace(/\s+/g,' ').slice(0,60);if(!n)return;if(have.has(n.toLowerCase()))return skip.push(n);have.add(n.toLowerCase());d.members.push({id:uid(),name:n,wish:'',avoid:'',cat,revealed:false});add++});if(d.members.length>60)throw 'LIMIT';return{add,skip,moved:keepValid(d)}});toast(`${r.add} added`+(r.moved?`. ${r.moved} existing pick(s) changed`:'')+(r.skip.length?`. Skipped duplicates: ${r.skip.join(', ')}`:''))})});
+  $('#cadd')&&($('#cadd').onclick=()=>{const n=$('#cn').value.trim().replace(/\s+/g,' ').slice(0,40);if(!n)return toast(ERR.EMPTY,1);run(()=>update(d=>{if(d.cats.some(c=>c.name.toLowerCase()===n.toLowerCase()))throw 'DUP';d.cats.push({id:uid(),name:n})}),'Category added.')});
+  on('[data-cr]',b=>ask('Remove category?','People in it become uncategorized.','Remove',()=>update(d=>{const id=b.dataset.cr;d.cats=d.cats.filter(c=>c.id!==id);d.members.forEach(m=>{if(m.cat===id)m.cat=''});keepValid(d)})));
+  $('#cm')&&($('#cm').onchange=e=>change(d=>{d.event.catMode=e.target.value},'Saved.'));
+  on('[data-ed]',b=>{const m=M(b.dataset.ed);dlg('Edit member',`<label for="en">Name</label><input id="en" maxlength="60" value="${esc(m.name)}"><label for="ec">Category</label><select id="ec"><option value="">No category</option>${D.cats.map(c=>`<option value="${c.id}" ${c.id===m.cat?'selected':''}>${esc(c.name)}</option>`).join('')}</select><label for="ew">Wishlist</label><textarea id="ew" rows="3" maxlength="500">${esc(m.wish)}</textarea><label for="ea">Please don't give</label><input id="ea" maxlength="200" value="${esc(m.avoid)}">`,[{t:'Cancel'},{t:'Save',c:'pri',fn:()=>{const n=$('#en').value.trim().replace(/\s+/g,' ');if(!n){toast(ERR.EMPTY,1);return false}return change(d=>{if(d.members.some(x=>x.id!==m.id&&x.name.toLowerCase()===n.toLowerCase()))throw 'DUP';const x=d.members.find(y=>y.id===m.id);x.name=n;x.cat=$('#ec').value;x.wish=$('#ew').value.trim().slice(0,500);x.avoid=$('#ea').value.trim().slice(0,200)},'Saved.')}}])});
   on('[data-rm]',b=>ask('Remove member?',`Remove <b>${esc(nm(b.dataset.rm))}</b>? Their exclusions go too.`,'Remove',()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';const id=b.dataset.rm;d.members=d.members.filter(m=>m.id!==id);d.excl=d.excl.filter(p=>!p.includes(id))})));
-  $('#xadd')&&($('#xadd').onclick=()=>{const a=$('#xa').value,b=$('#xb').value;if(!a||!b||a===b)return toast('Pick two different people.',1);run(()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';if(!d.excl.some(p=>p.includes(a)&&p.includes(b)))d.excl.push([a,b])}),'Pair added.')});
-  on('[data-xr]',b=>run(()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';d.excl.splice(+b.dataset.xr,1)})))};
+  $('#xadd')&&($('#xadd').onclick=()=>{const a=$('#xa').value,b=$('#xb').value;if(!a||!b||a===b)return toast('Pick two different people.',1);change(d=>{if(!d.excl.some(p=>p.includes(a)&&p.includes(b)))d.excl.push([a,b])},'Pair added.')});
+  on('[data-xr]',b=>change(d=>{d.excl.splice(+b.dataset.xr,1)},'Pair removed.'))};
 
-V.event=()=>{const e=D.event;return`<div class="card"><label for="en">Event name</label><input id="en" maxlength="80" value="${esc(e.name)}"><label for="ed">Date and time</label><input id="ed" type="datetime-local" value="${esc(e.date)}"><label for="eb">Budget</label><input id="eb" maxlength="40" placeholder="₱300" value="${esc(e.budget)}"><label for="eo">Instructions</label><textarea id="eo" rows="4" maxlength="500">${esc(e.notes)}</textarea><label><input type="checkbox" id="es" style="width:auto;min-height:0" ${e.noSwap?'checked':''} ${drawn()?'disabled':''}> Block A↔B swaps (A draws B and B draws A)</label><label><input type="checkbox" id="eda" style="width:auto;min-height:0" ${e.drawAll?'checked':''}> Draw for all: the first tap draws everyone</label><label><input type="checkbox" id="eov" style="width:auto;min-height:0" ${e.orgView?'checked':''}> Organizer view: allow admin to print and export who drew whom</label><label for="ep">New admin passcode (blank keeps the current one)</label><input id="ep" maxlength="30" autocomplete="off"><button class="btn pri" id="esv">Save settings</button></div><div class="card"><h3>Cloud connection</h3><p class="muted">Google Apps Script web app URL. When you change it, other devices follow the new URL the next time they open the app.</p><label for="cu">Web app URL</label><input id="cu" inputmode="url" autocomplete="off" value="${esc(API)}"><button class="btn pri" id="cus">Save and test</button><button class="btn sec" id="cus2">Share link for new devices</button></div>`};
-W.event=()=>{$('#cus')&&($('#cus').onclick=()=>changeApi($('#cu').value.trim()));$('#cus2').onclick=shareLink;$('#esv').onclick=()=>{const n=$('#en').value.trim();if(!n)return toast('Event name is required.',1);run(()=>update(d=>{d.event={...d.event,name:n,date:$('#ed').value,budget:$('#eb').value.trim(),notes:$('#eo').value.trim(),noSwap:$('#es').checked,drawAll:$('#eda').checked,orgView:$('#eov').checked};const p=$('#ep').value.trim();if(p)d.pass=p}),'Settings saved.')}};
+V.event=()=>{const e=D.event;return`<div class="card"><label for="en">Event name</label><input id="en" maxlength="80" value="${esc(e.name)}"><label for="ed">Date and time</label><input id="ed" type="datetime-local" value="${esc(e.date)}"><label for="eb">Budget</label><input id="eb" maxlength="40" placeholder="₱300" value="${esc(e.budget)}"><label for="eo">Instructions</label><textarea id="eo" rows="4" maxlength="500">${esc(e.notes)}</textarea><label><input type="checkbox" id="es" style="width:auto;min-height:0" ${e.noSwap?'checked':''} > Block A↔B swaps (A draws B and B draws A)</label><label><input type="checkbox" id="eda" style="width:auto;min-height:0" ${e.drawAll?'checked':''}> Draw for all: the first tap draws everyone</label><label><input type="checkbox" id="eov" style="width:auto;min-height:0" ${e.orgView?'checked':''}> Organizer view: allow admin to print and export who drew whom</label><label for="ep">New admin passcode (blank keeps the current one)</label><input id="ep" maxlength="30" autocomplete="off"><button class="btn pri" id="esv">Save settings</button></div><div class="card"><h3>Cloud connection</h3><p class="muted">Google Apps Script web app URL. When you change it, other devices follow the new URL the next time they open the app.</p><label for="cu">Web app URL</label><input id="cu" inputmode="url" autocomplete="off" value="${esc(API)}"><button class="btn pri" id="cus">Save and test</button><button class="btn sec" id="cus2">Share link for new devices</button></div>`};
+W.event=()=>{$('#cus')&&($('#cus').onclick=()=>changeApi($('#cu').value.trim()));$('#cus2').onclick=shareLink;$('#esv').onclick=()=>{const n=$('#en').value.trim();if(!n)return toast('Event name is required.',1);change(d=>{d.event={...d.event,name:n,date:$('#ed').value,budget:$('#eb').value.trim(),notes:$('#eo').value.trim(),noSwap:$('#es').checked,drawAll:$('#eda').checked,orgView:$('#eov').checked};const p=$('#ep').value.trim();if(p)d.pass=p},'Settings saved.')}};
 
 V.reqs=()=>{const P=pending(),H=D.reqs.filter(r=>r.status!=='pending').slice().reverse();
   return`<div class="card"><h3>Waiting for approval</h3>${P.length?P.map(r=>`<div class="row"><div><b>${esc(nm(r.giver))}</b> wants a new giftee${r.reason?`<div class="muted">${esc(r.reason)}</div>`:''}</div><button class="btn sm pri" data-ap="${r.id}">Approve</button><button class="btn sm dan" data-dc="${r.id}">Decline</button></div>`).join(''):'<p class="muted">No pending requests.</p>'}</div><div class="card"><h3>History</h3>${H.length?H.map(r=>`<div class="row"><div>${esc(nm(r.giver))}</div><span class="badge">${r.status}</span></div>`).join(''):'<p class="muted">Nothing yet.</p>'}</div>`};
@@ -279,9 +309,13 @@ W.draw=()=>{
   $('#p2')&&($('#p2').onclick=()=>printDoc('Draw results',`<table><tr><th>Giver</th><th>Category</th><th>Giftee</th><th>Giftee's wishlist</th></tr>${D.members.slice().sort(byName).map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(catName(m.cat))}</td><td>${esc(nm(D.assign[m.id]))}</td><td>${esc(M(D.assign[m.id])?.wish)}</td></tr>`).join('')}</table>`));
   $('#s1').onclick=()=>dl(`${slug(D.event.name)}-list.txt`,[D.event.name,D.event.date?'Exchange: '+fdt(D.event.date):'',D.event.budget?'Budget: '+D.event.budget:'','',...D.members.slice().sort(byName).map(m=>`${m.name}${m.cat?' ['+catName(m.cat)+']':''}${D.event.orgView&&D.assign[m.id]?' -> '+nm(D.assign[m.id]):''}\n  Wishlist: ${m.wish||'-'}\n  Please don't give: ${m.avoid||'-'}`)].join('\n'));
   $('#s2').onclick=()=>dl(`${slug(D.event.name)}-backup.json`,JSON.stringify(D.event.orgView?D:{...D,assign:{},pass:undefined},null,2),'application/json')};
+V.codes=()=>`<div class="card"><h3>Login codes</h3><p class="muted">A code is made the first time a name logs in. Reset one only if it was lost or the wrong person took the name.</p>${D.members.slice().sort(byName).map(m=>`<div class="row"><div>${esc(m.name)}</div><b style="font-family:monospace;font-size:18px">${m.code?esc(m.code):'—'}</b>${m.code?`<button class="btn sm sec" data-rc="${m.id}" aria-label="Reset code for ${esc(m.name)}">Reset</button>`:''}</div>`).join('')||'<p class="muted">No names yet.</p>'}<button class="btn sec" id="cl2">Save code list (.txt)</button></div>`;
+W.codes=()=>{
+  on('[data-rc]',b=>ask('Reset this code?',`<b>${esc(nm(b.dataset.rc))}</b> will get a new code at the next login.`,'Reset',()=>update(d=>{const x=d.members.find(m=>m.id===b.dataset.rc);if(x)delete x.code})));
+  $('#cl2').onclick=()=>dl(`${slug(D.event.name)}-codes.txt`,D.members.slice().sort(byName).map(m=>`${m.name}: ${m.code||'(not logged in yet)'}`).join('\n'))};
 function printDoc(title,body){$('#print').innerHTML=`<h2>${esc(D.event.name)}</h2><p>${esc(title)}${D.event.date?' | '+esc(fdt(D.event.date)):''}</p>${body}`;setTimeout(()=>print(),60)}
 
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy&&!$('.ov')&&!$$('textarea,input:not([type=checkbox])').some(e=>e.value!==e.defaultValue))refresh()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy&&!$('.ov')&&!$('#who')?.value&&!$$('textarea,input:not([type=checkbox])').some(e=>e.value!==e.defaultValue))refresh()});
 API?refresh():render();
 </script>
 </body>

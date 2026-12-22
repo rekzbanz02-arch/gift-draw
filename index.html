@@ -90,9 +90,9 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,8),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const base=()=>({event:{name:'Pamasko Draw',date:'',budget:'',notes:'',noSwap:true,catMode:'any'},pass:'admin123',apiUrl:'',cats:[],members:[],excl:[],assign:{},reqs:[],drawnAt:''});
+const base=()=>({event:{name:'Pamasko Draw',date:'',budget:'',notes:'',noSwap:true,catMode:'any',drawAll:false,orgView:false},pass:'admin123',apiUrl:'',cats:[],members:[],excl:[],assign:{},reqs:[],drawnAt:''});
 const norm=j=>{j=j.record||j;const b=base();return{...b,...j,event:{...b.event,...(j.event||{})}}};
-const ERR={TOO_FEW:'Need at least 3 names to draw.',IMPOSSIBLE:"Can't make a valid draw. Try removing some exclusions.",LOCKED:'The draw is done. Reset it first to change names.',ALREADY:'The draw has already been run.',LIMIT:'Maximum is 60 names.',BUSY:'Too many people at once. Please try again.',NOROW:'Database not set up yet. Run the SQL setup in Supabase.',DUP:'That name already exists.',EMPTY:'Please fill in the required field.'};
+const ERR={TOO_FEW:'Need at least 3 names to draw.',IMPOSSIBLE:"Can't make a valid draw. Try removing some exclusions.",LOCKED:'Drawing has started. Reset the draw first to change this.',ALREADY:'The draw has already been run.',LIMIT:'Maximum is 60 names.',BUSY:'Too many people at once. Please try again.',NOROW:'Database not set up yet. Run the SQL setup in Supabase.',DUP:'That name already exists.',EMPTY:'Please fill in the required field.'};
 const msgOf=e=>String(e).startsWith('GROUP_FEW:')?'Each category needs at least 3 people. Too few in: '+String(e).slice(10):ERR[e]||'Something went wrong. Please try again.';
 let D=base(),me=null,isAdmin=false,tab='members',busy=false;
 try{me=localStorage.getItem('gd_me')}catch(e){}
@@ -107,7 +107,7 @@ async function loadRow(hop=0){const j=await getDoc(API),d=norm(j.data||{});
   return{d,v:j.version}}
 async function load(){return(await loadRow()).d}
 async function save(d,v){const j=await call(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'save',version:v,data:d})});if(j.ok){D=d;return true}if(j.conflict)return false;if(j.error==='BUSY')throw 'BUSY';window.dbg=j.error||'save failed';throw 'NET'}
-async function update(fn){for(let i=0;i<6;i++){const{d,v}=await loadRow();const out=fn(d);if(await save(d,v))return out;await sleep(150+Math.random()*250)}throw 'BUSY'}
+async function update(fn){for(let i=0;i<10;i++){const{d,v}=await loadRow();const out=fn(d);if(await save(d,v))return out;await sleep(150+Math.random()*250*(i+1))}throw 'BUSY'}
 async function run(fn,ok){if(busy)return false;busy=true;document.body.classList.add('busy');let s=true;try{await fn();ok&&toast(ok)}catch(e){s=false;toast(msgOf(e),1)}busy=false;document.body.classList.remove('busy');render();return s}
 async function refresh(){if(!API)return render();try{D=await load()}catch(e){toast(e==='NOROW'?ERR.NOROW:'Could not reach the cloud ('+(window.dbg||'unknown')+').',1)}render()}
 
@@ -126,23 +126,27 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){const o=$$('.ov');o
 
 /* ===== draw logic ===== */
 const badSet=d=>{const s=new Set();d.excl.forEach(([a,b])=>{s.add(a+'>'+b);s.add(b+'>'+a)});return s};
-function drawGroup(d,ids,bad){
-  const n=ids.length,ok={};ids.forEach(g=>ok[g]=ids.filter(t=>t!==g&&!bad.has(g+'>'+t)));
-  if(ids.some(g=>!ok[g].length))return null;
-  const order=shuf(ids.slice()).sort((a,b)=>ok[a].length-ok[b].length),res={},used=new Set();let nodes=0;
-  const go=i=>{if(i===n)return true;if(++nodes>2e5)return false;const g=order[i];
+// fix = giftees already drawn. They are never changed; only the rest are solved.
+function drawGroup(d,ids,bad,fix){
+  const res={},used=new Set();ids.forEach(g=>{if(fix[g]){res[g]=fix[g];used.add(fix[g])}});
+  const todo=ids.filter(g=>!res[g]),ok={};todo.forEach(g=>ok[g]=ids.filter(t=>t!==g&&!used.has(t)&&!bad.has(g+'>'+t)));
+  if(todo.some(g=>!ok[g].length))return null;
+  const order=shuf(todo.slice()).sort((a,b)=>ok[a].length-ok[b].length);let nodes=0;
+  const go=i=>{if(i===order.length)return true;if(++nodes>2e5)return false;const g=order[i];
     for(const t of shuf(ok[g].slice())){if(used.has(t)||(d.event.noSwap&&res[t]===g))continue;res[g]=t;used.add(t);if(go(i+1))return true;used.delete(t);delete res[g]}return false};
   return go(0)?res:null}
-function makeDraw(d){
+// A full valid completion of the given assignments, or null.
+function solve(d,fix=d.assign){
   const bad=badSet(d),ids=d.members.map(m=>m.id);if(ids.length<3)return null;
   const by={};d.members.forEach(m=>(by[m.cat||'']=by[m.cat||'']||[]).push(m.id));
-  const groups=d.event.catMode==='same'?Object.values(by):[ids],res={};
-  for(const g of groups){const r=drawGroup(d,g,bad);if(!r)return null;Object.assign(res,r)}return res}
+  const res={};for(const g of d.event.catMode==='same'?Object.values(by):[ids]){const r=drawGroup(d,g,bad,fix);if(!r)return null;Object.assign(res,r)}return res}
 const catOf=(d,id)=>d.members.find(m=>m.id===id)?.cat||'';
 function validAssign(d,t){const bad=badSet(d);return Object.keys(t).every(g=>t[g]!==g&&!bad.has(g+'>'+t[g])&&!(d.event.noSwap&&t[t[g]]===g)&&(d.event.catMode!=='same'||catOf(d,g)===catOf(d,t[g])))}
-function doDraw(d){if(Object.keys(d.assign).length)throw 'ALREADY';if(d.members.length<3)throw 'TOO_FEW';
+const allDrawn=d=>d.members.length>0&&d.members.every(m=>d.assign[m.id]);
+// only = one giver's id (writes just their record); empty = everyone still waiting
+function doDraw(d,only){if(only?d.assign[only]:allDrawn(d))throw 'ALREADY';if(d.members.length<3)throw 'TOO_FEW';
   if(d.event.catMode==='same'){const c={};d.members.forEach(m=>c[m.cat||'']=(c[m.cat||'']||0)+1);const few=Object.keys(c).filter(k=>c[k]<3).map(k=>(d.cats.find(x=>x.id===k)?.name||'No category')+' ('+c[k]+')');if(few.length)throw 'GROUP_FEW:'+few.join(', ')}
-  const a=makeDraw(d);if(!a)throw 'IMPOSSIBLE';d.assign=a;d.drawnAt=new Date().toISOString()}
+  const a=solve(d);if(!a)throw 'IMPOSSIBLE';if(only)d.assign[only]=a[only];else d.assign=a;d.drawnAt=d.drawnAt||new Date().toISOString()}
 
 /* ===== views ===== */
 function info(){const e=D.event,l=[e.date&&'📅 '+esc(fdt(e.date)),e.budget&&'💰 '+esc(e.budget)].filter(Boolean).join(' &nbsp; ');return(l?`<p class="muted">${l}</p>`:'')+(e.notes?`<div class="notes">${esc(e.notes)}</div>`:'')}
@@ -156,9 +160,10 @@ function login(){
   $('#go').onclick=()=>{const v=$('#who').value;if(!v)return toast('Select your name first.',1);setMe(v);render()}}
 function home(m){
   const a=D.assign[m.id],r=D.reqs.filter(x=>x.giver===m.id).pop(),pend=r&&r.status==='pending';
-  const rq=a?`<div class="card"><h3>Want a different giftee?</h3>${pend?'<p class="muted">Request sent. Waiting for the admin to approve.</p>':`${r?`<p class="muted">Last request: ${r.status}${r.note?' ('+esc(r.note)+')':''}.</p>`:''}<button class="btn sec" id="rq">Request a change</button>`}</div>`:'';
+  const seen=a&&m.revealed;
+  const rq=seen?`<div class="card"><h3>Want a different giftee?</h3>${pend?'<p class="muted">Request sent. Waiting for the admin to approve.</p>':`${r?`<p class="muted">Last request: ${r.status}${r.note?' ('+esc(r.note)+')':''}.</p>`:''}<button class="btn sec" id="rq">Request a change</button>`}</div>`:'';
   app(`<div class="card"><h2>Hi, ${esc(m.name)}!</h2>${m.cat?`<span class="badge">${esc(catName(m.cat))}</span>`:''}${info()}</div>
-  <div class="card">${a?`${m.changedAt?`<p class="notes">The admin updated your giftee on ${esc(fdt(m.changedAt))}. Tap below to see the new one.</p>`:''}<p>You already drew your giftee.</p><button class="btn pri" id="view">🎁 View my giftee</button><button class="btn sec" id="sv">Save as text file</button>`
+  <div class="card">${seen?`${m.changedAt?`<p class="notes">The admin updated your giftee on ${esc(fdt(m.changedAt))}. Tap below to see the new one.</p>`:''}<p>You already drew your giftee.</p><button class="btn pri" id="view">🎁 View my giftee</button><button class="btn sec" id="sv">Save as text file</button>`
    :D.members.length<3?'<p>Waiting for the admin to add at least 3 names.</p>':'<p>Tap to draw your giftee. It is final!</p><button class="btn pri" id="draw">🎁 Draw my giftee</button>'}</div>${rq}
   <div class="card"><h3>My wishlist</h3><p class="muted">Your Santa will see this.</p><label for="wish">Gift ideas</label><textarea id="wish" rows="3" maxlength="500">${esc(m.wish)}</textarea><label for="avoid">Please don't give me</label><input id="avoid" maxlength="200" value="${esc(m.avoid)}"><button class="btn sec" id="sw">Save wishlist</button></div>
   <button class="btn lnk" id="swi">Not ${esc(m.name)}? Switch giver</button>`);
@@ -176,7 +181,7 @@ function txt(m){
 /* ===== draw + reveal ===== */
 async function drawFlow(first){
   if(busy)return;busy=true;
-  const job=(async()=>{if(first){await update(d=>{if(!Object.keys(d.assign).length)doDraw(d);const x=d.members.find(y=>y.id===me);if(x&&!x.revealed){x.revealed=true;x.revealedAt=new Date().toISOString()}});await sleep(400)}D=await load()})();
+  const job=(async()=>{if(first){await update(d=>{const x=d.members.find(y=>y.id===me);if(!x)throw 'GONE';if(!d.assign[me])doDraw(d,d.event.drawAll?null:me);if(!x.revealed){x.revealed=true;x.revealedAt=new Date().toISOString()}});await sleep(400)}D=await load()})();
   job.catch(()=>{});
   const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;let skip=calm||!first;
   const o=document.createElement('div');o.className='ov dim';
@@ -248,32 +253,35 @@ W.members=()=>{
   $('#xadd')&&($('#xadd').onclick=()=>{const a=$('#xa').value,b=$('#xb').value;if(!a||!b||a===b)return toast('Pick two different people.',1);run(()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';if(!d.excl.some(p=>p.includes(a)&&p.includes(b)))d.excl.push([a,b])}),'Pair added.')});
   on('[data-xr]',b=>run(()=>update(d=>{if(Object.keys(d.assign).length)throw 'LOCKED';d.excl.splice(+b.dataset.xr,1)})))};
 
-V.event=()=>{const e=D.event;return`<div class="card"><label for="en">Event name</label><input id="en" maxlength="80" value="${esc(e.name)}"><label for="ed">Date and time</label><input id="ed" type="datetime-local" value="${esc(e.date)}"><label for="eb">Budget</label><input id="eb" maxlength="40" placeholder="₱300" value="${esc(e.budget)}"><label for="eo">Instructions</label><textarea id="eo" rows="4" maxlength="500">${esc(e.notes)}</textarea><label><input type="checkbox" id="es" style="width:auto;min-height:0" ${e.noSwap?'checked':''}> Block A↔B swaps (A draws B and B draws A)</label><label for="ep">New admin passcode (blank keeps the current one)</label><input id="ep" maxlength="30" autocomplete="off"><button class="btn pri" id="esv">Save settings</button></div><div class="card"><h3>Cloud connection</h3><p class="muted">Google Apps Script web app URL. When you change it, other devices follow the new URL the next time they open the app.</p><label for="cu">Web app URL</label><input id="cu" inputmode="url" autocomplete="off" value="${esc(API)}"><button class="btn pri" id="cus">Save and test</button><button class="btn sec" id="cus2">Share link for new devices</button></div>`};
-W.event=()=>{$('#cus')&&($('#cus').onclick=()=>changeApi($('#cu').value.trim()));$('#cus2').onclick=shareLink;$('#esv').onclick=()=>{const n=$('#en').value.trim();if(!n)return toast('Event name is required.',1);run(()=>update(d=>{d.event={...d.event,name:n,date:$('#ed').value,budget:$('#eb').value.trim(),notes:$('#eo').value.trim(),noSwap:$('#es').checked};const p=$('#ep').value.trim();if(p)d.pass=p}),'Settings saved.')}};
+V.event=()=>{const e=D.event;return`<div class="card"><label for="en">Event name</label><input id="en" maxlength="80" value="${esc(e.name)}"><label for="ed">Date and time</label><input id="ed" type="datetime-local" value="${esc(e.date)}"><label for="eb">Budget</label><input id="eb" maxlength="40" placeholder="₱300" value="${esc(e.budget)}"><label for="eo">Instructions</label><textarea id="eo" rows="4" maxlength="500">${esc(e.notes)}</textarea><label><input type="checkbox" id="es" style="width:auto;min-height:0" ${e.noSwap?'checked':''} ${drawn()?'disabled':''}> Block A↔B swaps (A draws B and B draws A)</label><label><input type="checkbox" id="eda" style="width:auto;min-height:0" ${e.drawAll?'checked':''}> Draw for all: the first tap draws everyone</label><label><input type="checkbox" id="eov" style="width:auto;min-height:0" ${e.orgView?'checked':''}> Organizer view: allow admin to print and export who drew whom</label><label for="ep">New admin passcode (blank keeps the current one)</label><input id="ep" maxlength="30" autocomplete="off"><button class="btn pri" id="esv">Save settings</button></div><div class="card"><h3>Cloud connection</h3><p class="muted">Google Apps Script web app URL. When you change it, other devices follow the new URL the next time they open the app.</p><label for="cu">Web app URL</label><input id="cu" inputmode="url" autocomplete="off" value="${esc(API)}"><button class="btn pri" id="cus">Save and test</button><button class="btn sec" id="cus2">Share link for new devices</button></div>`};
+W.event=()=>{$('#cus')&&($('#cus').onclick=()=>changeApi($('#cu').value.trim()));$('#cus2').onclick=shareLink;$('#esv').onclick=()=>{const n=$('#en').value.trim();if(!n)return toast('Event name is required.',1);run(()=>update(d=>{d.event={...d.event,name:n,date:$('#ed').value,budget:$('#eb').value.trim(),notes:$('#eo').value.trim(),noSwap:$('#es').checked,drawAll:$('#eda').checked,orgView:$('#eov').checked};const p=$('#ep').value.trim();if(p)d.pass=p}),'Settings saved.')}};
 
 V.reqs=()=>{const P=pending(),H=D.reqs.filter(r=>r.status!=='pending').slice().reverse();
   return`<div class="card"><h3>Waiting for approval</h3>${P.length?P.map(r=>`<div class="row"><div><b>${esc(nm(r.giver))}</b> wants a new giftee${r.reason?`<div class="muted">${esc(r.reason)}</div>`:''}</div><button class="btn sm pri" data-ap="${r.id}">Approve</button><button class="btn sm dan" data-dc="${r.id}">Decline</button></div>`).join(''):'<p class="muted">No pending requests.</p>'}</div><div class="card"><h3>History</h3>${H.length?H.map(r=>`<div class="row"><div>${esc(nm(r.giver))}</div><span class="badge">${r.status}</span></div>`).join(''):'<p class="muted">Nothing yet.</p>'}</div>`};
 W.reqs=()=>{
-  on('[data-ap]',b=>{let res;run(async()=>{res=await update(d=>{const q=d.reqs.find(x=>x.id===b.dataset.ap);if(!q||q.status!=='pending')return'GONE';const a=d.assign,g=q.giver,old=a[g],now=new Date().toISOString();
-    const c=shuf(Object.keys(a).filter(x=>x!==g)).filter(x=>{const t={...a};t[g]=a[x];t[x]=old;return validAssign(d,t)});
-    if(!c.length){q.status='declined';q.note='no valid swap';return'NONE'}
-    const x=c[0];a[g]=a[x];a[x]=old;q.status='approved';[g,x].forEach(i=>d.members.find(m=>m.id===i).changedAt=now);return'OK'});
-    toast(res==='OK'?'Approved. The two giftees were swapped.':res==='NONE'?'No valid swap is possible, so the request was declined.':'Already handled.',res==='NONE')})});
+  on('[data-ap]',b=>{let res;run(async()=>{res=await update(d=>{const q=d.reqs.find(x=>x.id===b.dataset.ap);if(!q||q.status!=='pending')return'GONE';const a=d.assign,g=q.giver,old=a[g],now=new Date().toISOString(),taken=Object.values(a);
+    // first try an untaken giftee (only this giver changes); swap only if none works
+    const free=shuf(d.members.map(m=>m.id)).filter(t=>!taken.includes(t)).map(t=>({...a,[g]:t}));
+    const swaps=shuf(Object.keys(a).filter(x=>x!==g)).map(x=>({...a,[g]:a[x],[x]:old}));
+    const t=old&&[...free,...swaps].find(t=>validAssign(d,t)&&solve(d,t));
+    if(!t){q.status='declined';q.note='no valid swap';return'NONE'}
+    d.members.forEach(m=>{if(t[m.id]!==a[m.id])m.changedAt=now});d.assign=t;q.status='approved';return'OK'});
+    toast(res==='OK'?'Approved. The giftee was changed.':res==='NONE'?'No valid swap is possible, so the request was declined.':'Already handled.',res==='NONE')})});
   on('[data-dc]',b=>run(()=>update(d=>{const q=d.reqs.find(x=>x.id===b.dataset.dc);if(q)q.status='declined'}),'Declined.'))};
 
-V.draw=()=>{const L=drawn(),t=D.members.length,r=D.members.filter(m=>m.revealed),pn=D.members.filter(m=>!m.revealed).map(m=>esc(m.name));
-  return`<div class="card"><h3>${L?'Draw is done':'Not drawn yet'}</h3>${L?`<p class="muted">${r.length} of ${t} revealed</p><div class="bar"><i style="width:${t?r.length/t*100:0}%"></i></div><p class="muted">Not yet: ${pn.join(', ')||'everyone has revealed'}</p>`:'<p class="muted">Members can also draw on their own by tapping the button.</p>'}${L?'':'<button class="btn pri" id="rd">Run draw now</button>'}${L?'<button class="btn dan" id="rs">Reset draw</button>':''}</div>
-  <div class="card"><h3>Print and save</h3><button class="btn sec" id="p1">Print members and wishlists</button>${L?'<button class="btn sec" id="p2">Print draw results</button>':''}<button class="btn sec" id="s1">Save full list (.txt)</button><button class="btn sec" id="s2">Download backup (.json)</button><p class="muted">Data is stored as plain text in your Google Sheet. Anyone with the web app URL can read it, so keep the link private.</p></div>`};
+V.draw=()=>{const L=drawn(),full=allDrawn(D),t=D.members.length,n=D.members.filter(m=>D.assign[m.id]).length,r=D.members.filter(m=>m.revealed),pn=D.members.filter(m=>!m.revealed).map(m=>esc(m.name));
+  return`<div class="card"><h3>${full?'Everyone has drawn':L?'Drawing in progress':'Not drawn yet'}</h3>${L?`<p class="muted">${n} of ${t} drawn, ${r.length} of ${t} revealed</p><div class="bar"><i style="width:${t?r.length/t*100:0}%"></i></div><p class="muted">Not yet: ${pn.join(', ')||'everyone has revealed'}</p>`:'<p class="muted">Members can also draw on their own by tapping the button.</p>'}${full?'':'<button class="btn pri" id="rd">Draw for everyone left</button>'}${L?'<button class="btn dan" id="rs">Reset draw</button>':''}</div>
+  <div class="card"><h3>Print and save</h3><button class="btn sec" id="p1">Print members and wishlists</button>${L&&D.event.orgView?'<button class="btn sec" id="p2">Print draw results</button>':''}<button class="btn sec" id="s1">Save full list (.txt)</button><button class="btn sec" id="s2">Download backup (.json)</button><p class="muted">Data is stored as plain text in your Google Sheet. Anyone with the web app URL can read it, so keep the link private.</p></div>`};
 W.draw=()=>{
-  $('#rd')&&($('#rd').onclick=()=>ask('Run the draw?','Names are locked after this.','Run draw',()=>update(doDraw)));
+  $('#rd')&&($('#rd').onclick=()=>ask('Draw for everyone left?','Existing draws stay as they are.','Run draw',()=>update(doDraw)));
   $('#rs')&&($('#rs').onclick=()=>ask('Reset the draw?','This clears all results and reveal status. Members can draw again.','Reset',()=>update(d=>{d.assign={};d.drawnAt='';d.reqs=[];d.members.forEach(m=>{m.revealed=false;delete m.changedAt;delete m.revealedAt})}),'RESET'));
   $('#p1').onclick=()=>printDoc('Members and wishlists',`<table><tr><th>Name</th><th>Category</th><th>Wishlist</th><th>Please don't give</th></tr>${D.members.slice().sort(byName).map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(catName(m.cat))}</td><td>${esc(m.wish)}</td><td>${esc(m.avoid)}</td></tr>`).join('')}</table>`);
   $('#p2')&&($('#p2').onclick=()=>printDoc('Draw results',`<table><tr><th>Giver</th><th>Category</th><th>Giftee</th><th>Giftee's wishlist</th></tr>${D.members.slice().sort(byName).map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(catName(m.cat))}</td><td>${esc(nm(D.assign[m.id]))}</td><td>${esc(M(D.assign[m.id])?.wish)}</td></tr>`).join('')}</table>`));
-  $('#s1').onclick=()=>dl(`${slug(D.event.name)}-list.txt`,[D.event.name,D.event.date?'Exchange: '+fdt(D.event.date):'',D.event.budget?'Budget: '+D.event.budget:'','',...D.members.slice().sort(byName).map(m=>`${m.name}${m.cat?' ['+catName(m.cat)+']':''}${drawn()?' -> '+nm(D.assign[m.id]):''}\n  Wishlist: ${m.wish||'-'}\n  Please don't give: ${m.avoid||'-'}`)].join('\n'));
-  $('#s2').onclick=()=>dl(`${slug(D.event.name)}-backup.json`,JSON.stringify(D,null,2),'application/json')};
+  $('#s1').onclick=()=>dl(`${slug(D.event.name)}-list.txt`,[D.event.name,D.event.date?'Exchange: '+fdt(D.event.date):'',D.event.budget?'Budget: '+D.event.budget:'','',...D.members.slice().sort(byName).map(m=>`${m.name}${m.cat?' ['+catName(m.cat)+']':''}${D.event.orgView&&D.assign[m.id]?' -> '+nm(D.assign[m.id]):''}\n  Wishlist: ${m.wish||'-'}\n  Please don't give: ${m.avoid||'-'}`)].join('\n'));
+  $('#s2').onclick=()=>dl(`${slug(D.event.name)}-backup.json`,JSON.stringify(D.event.orgView?D:{...D,assign:{},pass:undefined},null,2),'application/json')};
 function printDoc(title,body){$('#print').innerHTML=`<h2>${esc(D.event.name)}</h2><p>${esc(title)}${D.event.date?' | '+esc(fdt(D.event.date)):''}</p>${body}`;setTimeout(()=>print(),60)}
 
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy&&!$('.ov'))refresh()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy&&!$('.ov')&&!$$('textarea,input:not([type=checkbox])').some(e=>e.value!==e.defaultValue))refresh()});
 API?refresh():render();
 </script>
 </body>
